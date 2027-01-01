@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Neyo">
+  <style>
+    .ring { fill: none; stroke: #0a0a0a; stroke-width: 10; stroke-linecap: butt; }
+    .dot { fill: #0a0a0a; }
+    .n { fill: #0a0a0a; }
+    @media (prefers-color-scheme: dark) {
+      .ring { stroke: #ffffff; }
+      .dot, .n { fill: #ffffff; }
+    }
+  </style>
+  <path class="ring" d="M392.6 139.64 A179.5 179.5 0 1 1 194.7 86.61"/>
+  <circle class="dot" cx="333.5" cy="88.5" r="13.75"/>
+  <path class="n" d="M163 156H201L317 310.7V156H349V356H311L195 200V356H163Z"/>
+</svg>
