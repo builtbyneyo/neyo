@@ -155,14 +155,63 @@ for (const entry of files) {
     }
   });
 }
+const projectNoreply = "376318880+builtbyneyo@users.noreply.github.com";
+const githubUserNoreply = /^\d+\+[A-Za-z0-9-]+@users\.noreply\.github\.com$/;
+
+function metadataFindings(line) {
+  const result = [];
+  for (const [name, re] of rules) {
+    if (!["personal-name", "private-voice-name", "personal-model-name", "email-address", "windows-user-path", "local-drive-path"].includes(name)) continue;
+    const checked = name === "email-address"
+      ? line.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/g, (token) => {
+          const address = token.replace(/\.+$/, "");
+          const allowed = address === projectNoreply || address === "noreply@github.com" || githubUserNoreply.test(address);
+          return allowed ? token.slice(address.length) : token;
+        })
+      : line;
+    if (re.test(checked)) result.push(name);
+  }
+  return result;
+}
+
+function selfTest() {
+  const at = "@";
+  const github = "noreply" + at + "github.com";
+  const user = "12345+reviewer" + at + "users.noreply.github.com";
+  const personal = ["test.person", "gmail.com"].join(at);
+  const cases = [
+    ["GitHub noreply author", "GitHub <" + github + ">", false],
+    ["GitHub user noreply", "Reviewer <" + user + ">", false],
+    ["Neyo project noreply", "The Neyo Project <" + projectNoreply + ">", false],
+    ["personal address", "Test Person <" + personal + ">", true],
+    ["mixed addresses", "GitHub <" + github + "> Test Person <" + personal + ">", true],
+    ["prefixed lookalike", "x" + github, true],
+    ["suffixed lookalike", github + ".example.net", true],
+    ["non-numeric user noreply", "reviewer" + at + "users.noreply.github.com", true],
+    ["user noreply subdomain", user + ".example.net", true],
+  ];
+  for (const [label, line, shouldFail] of cases) {
+    const failed = metadataFindings(line).includes("email-address");
+    if (failed !== shouldFail) {
+      console.error("FAIL: email self-test: " + label);
+      process.exit(1);
+    }
+  }
+}
+
+selfTest();
+if (process.argv.includes("--self-test")) {
+  console.log("PASS: commit metadata email self-test");
+  process.exit(0);
+}
+
 if (mode === "history") {
   try {
     const metadata = execFileSync("git", ["log", "--all", "--format=%an <%ae> %cn <%ce>%n%B"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     for (const line of metadata.split(String.fromCharCode(10))) {
-      for (const [name, re] of rules) {
-        if (!["personal-name", "private-voice-name", "personal-model-name", "email-address", "windows-user-path", "local-drive-path"].includes(name)) continue;
-        const checked = name === "email-address" ? line.replaceAll("376318880+builtbyneyo@users.noreply.github.com", "") : line;
-        if (re.test(checked)) { console.log("commit metadata: " + name); findings++; }
+      for (const name of metadataFindings(line)) {
+        console.log("commit metadata: " + name);
+        findings++;
       }
     }
   } catch (e) {
