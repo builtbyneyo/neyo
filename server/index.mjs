@@ -1,0 +1,171 @@
+import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const defaults = { host: "127.0.0.1", port: 8795, hermesBaseUrl: "http://127.0.0.1:8642", hermesApiKey: "" };
+const maxBodyBytes = 1024 * 1024;
+const sessionId = "[A-Za-z0-9_-]{1,200}";
+
+// Only these Hermes routes are reachable from the browser.
+const allowlist = [
+  ["GET", /^\/v1\/health$/],
+  ["GET", /^\/v1\/models$/],
+  ["GET", /^\/api\/model\/options$/],
+  ["GET", /^\/api\/sessions$/],
+  ["POST", /^\/api\/sessions$/],
+  ["GET", new RegExp("^/api/sessions/" + sessionId + "$")],
+  ["GET", new RegExp("^/api/sessions/" + sessionId + "/messages$")],
+  ["POST", new RegExp("^/api/sessions/" + sessionId + "/chat$")],
+];
+
+const contentTypes = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".webmanifest": "application/manifest+json",
+};
+
+function readJsonFile(file) {
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return {};
+    throw error;
+  }
+  return JSON.parse(text);
+}
+
+export function loadConfig(options = {}) {
+  const config = { ...defaults };
+  Object.assign(config, readJsonFile(path.join(rootDir, "config.example.json")));
+  Object.assign(config, readJsonFile(path.join(rootDir, "config.json")));
+  const env = process.env;
+  if (env.NEYO_HOST) config.host = env.NEYO_HOST;
+  if (env.NEYO_PORT) config.port = Number(env.NEYO_PORT);
+  if (env.HERMES_BASE_URL) config.hermesBaseUrl = env.HERMES_BASE_URL;
+  if (env.HERMES_API_KEY) config.hermesApiKey = env.HERMES_API_KEY;
+  for (const key of ["host", "port", "hermesBaseUrl", "hermesApiKey", "upstreamTimeoutMs"]) {
+    if (options[key] !== undefined) config[key] = options[key];
+  }
+  config.port = Number(config.port);
+  config.hermesBaseUrl = String(config.hermesBaseUrl).replace(/\/+$/, "");
+  config.hermesApiKey = String(config.hermesApiKey || "");
+  config.upstreamTimeoutMs = Number(config.upstreamTimeoutMs) || 300000;
+  config.publicDir = path.join(rootDir, "public");
+  return config;
+}
+
+function send(res, status, type, body) {
+  res.writeHead(status, {
+    "Content-Type": type,
+    "Content-Length": Buffer.byteLength(body),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'",
+  });
+  res.end(body);
+}
+
+function sendJson(res, status, value) {
+  send(res, status, "application/json; charset=utf-8", JSON.stringify(value));
+}
+
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > maxBodyBytes) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function proxy(req, res, config, rawPath, search) {
+  // Reject anything that could change the path after decoding or normalization.
+  if (/%2f|%5c|%2e/i.test(rawPath) || rawPath.includes("\\") || rawPath.split("/").includes("..")) {
+    return sendJson(res, 403, { error: "route_not_allowed" });
+  }
+  const upstreamPath = rawPath.slice("/hermes".length);
+  if (!allowlist.some(([method, pattern]) => method === req.method && pattern.test(upstreamPath))) {
+    return sendJson(res, 403, { error: "route_not_allowed" });
+  }
+  const body = await readBody(req);
+  if (body === null) return sendJson(res, 413, { error: "body_too_large" });
+
+  const headers = { Accept: "application/json" };
+  if (config.hermesApiKey) headers.Authorization = "Bearer " + config.hermesApiKey;
+  if (req.headers["content-type"]) headers["Content-Type"] = req.headers["content-type"];
+  const hasBody = req.method !== "GET" && body.length > 0;
+
+  let status;
+  let type;
+  let text;
+  try {
+    const upstream = await fetch(config.hermesBaseUrl + upstreamPath + search, {
+      method: req.method,
+      headers,
+      body: hasBody ? body : undefined,
+      redirect: "manual",
+      signal: AbortSignal.timeout(config.upstreamTimeoutMs),
+    });
+    status = upstream.status;
+    type = upstream.headers.get("content-type") || "application/json; charset=utf-8";
+    text = await upstream.text();
+  } catch (error) {
+    const timedOut = error.name === "TimeoutError" || error.name === "AbortError";
+    return sendJson(res, timedOut ? 504 : 502, { error: timedOut ? "timeout" : "hermes_unreachable" });
+  }
+  if (config.hermesApiKey) text = text.split(config.hermesApiKey).join("[redacted]");
+  send(res, status, type, text);
+}
+
+async function serveStatic(req, res, config, rawPath) {
+  if (req.method !== "GET" && req.method !== "HEAD") return sendJson(res, 405, { error: "method_not_allowed" });
+  let pathname;
+  try {
+    pathname = decodeURIComponent(rawPath);
+  } catch {
+    return sendJson(res, 404, { error: "not_found" });
+  }
+  if (pathname === "/") pathname = "/index.html";
+  const file = path.resolve(config.publicDir, "." + path.posix.normalize(pathname));
+  const type = contentTypes[path.extname(file).toLowerCase()];
+  if (!type || !file.startsWith(config.publicDir + path.sep) || pathname.includes("\\") || pathname.includes("\0")) {
+    return sendJson(res, 404, { error: "not_found" });
+  }
+  let data;
+  try {
+    data = await readFile(file);
+  } catch {
+    return sendJson(res, 404, { error: "not_found" });
+  }
+  send(res, 200, type, req.method === "HEAD" ? Buffer.alloc(0) : data);
+}
+
+export function createNeyoServer(options = {}) {
+  const config = loadConfig(options);
+  return createServer((req, res) => {
+    const url = new URL(req.url || "/", "http://localhost");
+    const work = url.pathname === "/hermes" || url.pathname.startsWith("/hermes/")
+      ? proxy(req, res, config, url.pathname, url.search)
+      : serveStatic(req, res, config, url.pathname);
+    work.catch(() => {
+      if (!res.headersSent) sendJson(res, 500, { error: "internal_error" });
+      else res.end();
+    });
+  });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  const config = loadConfig();
+  createNeyoServer().listen(config.port, config.host, () => {
+    console.log("Neyo listening at http://" + config.host + ":" + config.port);
+  });
+}
