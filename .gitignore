@@ -37,3 +37,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Local Neyo configuration (may hold the Hermes API key)
+config.json

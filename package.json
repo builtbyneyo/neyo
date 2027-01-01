@@ -1,0 +1,16 @@
+{
+  "name": "neyo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted, Grok-inspired front end for Hermes Agent",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/index.mjs",
+    "test": "node --test",
+    "check": "node scripts/guards.mjs && node scripts/scan-personal-data.mjs"
+  }
+}

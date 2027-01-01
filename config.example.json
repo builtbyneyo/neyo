@@ -1,0 +1,6 @@
+{
+  "host": "127.0.0.1",
+  "port": 8795,
+  "hermesBaseUrl": "http://127.0.0.1:8642",
+  "hermesApiKey": ""
+}
