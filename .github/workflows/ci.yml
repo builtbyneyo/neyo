@@ -24,3 +24,5 @@ jobs:
         run: test -f README.md && test -f LICENSE
       - name: guards
         run: node scripts/guards.mjs
+      - name: tests
+        run: node --test

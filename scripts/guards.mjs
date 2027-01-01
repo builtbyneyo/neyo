@@ -1,52 +1,198 @@
-#!/usr/bin/env node
-import { execFileSync } from "node:child_process";
-import { lstatSync, readFileSync } from "node:fs";
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 
-const lf = String.fromCharCode(10);
-const files = [...new Set(
-  execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { encoding: "utf8" })
-    .split(String.fromCharCode(0)).filter(Boolean)
-)].filter((file) => {
-  try { lstatSync(file); return true; }
-  catch (error) { if (error.code === "ENOENT") return false; throw error; }
-});
+const TEXT_EXTS = new Set(['.mjs', '.js', '.cjs', '.ts', '.css', '.html', '.json', '.yml', '.yaml', '.md', '.svg']);
+const SOURCE_EXTS = new Set(['.mjs', '.js', '.cjs', '.ts', '.css', '.html', '.json']);
+const SELF = new Set(['scripts/guards.mjs', 'scripts/scan-personal-data.mjs']);
 
-const errors = [];
-const binary = /\.(png|jpg|jpeg|gif|webp|avif|ico|ttf|otf|woff2?|eot|mp3|wav|ogg|webm|mp4|zip)$/i;
-const patch = /(^|[^a-z0-9])(s15|s18|s19|s20|s2412|fix3|p14|p16)(?![0-9])/i;
-
-function hasPatchName(text) {
-  const separated = text
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2");
-  return patch.test(separated);
+function countLines(text) {
+  if (text === '') return 0;
+  const parts = text.split('\n');
+  return text.endsWith('\n') ? parts.length - 1 : parts.length;
 }
-
-for (const file of files) {
-  if (!file.startsWith("src/")) continue;
-  if (hasPatchName(file)) errors.push(file + ": path contains a patch-era identifier");
-  const stat = lstatSync(file);
-  if (stat.isSymbolicLink()) {
-    errors.push(file + ": symbolic link is not allowed under src/; review the target file directly");
-    continue;
+function isOver400(text) {
+  return countLines(text) > 400;
+}
+function tokens(str) {
+  return str
+    .replace(/([a-z0-9])([A-Z])/g, '$1\0$2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1\0$2')
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean);
+}
+function isPatchToken(tok) {
+  const t = tok.toLowerCase();
+  return /^(fix|fixes|fixed|hotfix|patch|patched|patches|final|old|backup|backups|bak|tmp|temp|copy)\d*$/.test(t)
+    || /^new\d+$/.test(t)
+    || /^v[2-9]\d*$/.test(t)
+    || /^(s15|s18|s19|s20|s2412|p14|p16)$/.test(t);
+}
+function isPatchEraName(file) {
+  return tokens(file).some(isPatchToken);
+}
+function patchEraToken(text) {
+  return tokens(text).find(isPatchToken);
+}
+// Drop comments so prose in comments is not mistaken for an identifier.
+function stripComments(text, ext) {
+  if (ext === ".json") return text;
+  let out = "";
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    const next = text[i + 1];
+    if (quote) {
+      out += c;
+      if (c === "\\") { out += next ?? ""; i++; }
+      else if (c === quote) quote = "";
+      continue;
+    }
+    if (c === "/" && next === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end === -1 ? text.length : end + 1;
+      out += " ";
+      continue;
+    }
+    if (ext !== ".css" && c === "/" && next === "/" && text[i - 1] !== ":") {
+      const end = text.indexOf("\n", i);
+      i = end === -1 ? text.length : end - 1;
+      continue;
+    }
+    if (c === "<" && text.startsWith("<!--", i)) {
+      const end = text.indexOf("-->", i + 4);
+      i = end === -1 ? text.length : end + 2;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") quote = c;
+    out += c;
   }
-  if (!stat.isFile() || binary.test(file)) continue;
-  const text = readFileSync(file, "utf8");
-  const lines = text.length === 0 ? [] : text.split(lf);
-  if (lines.length && lines[lines.length - 1] === "") lines.pop();
-  if (lines.length > 400) errors.push(file + ": " + lines.length + " lines (maximum 400)");
-  lines.forEach((line, i) => {
-    if (hasPatchName(line)) errors.push(file + ":" + (i + 1) + ": patch-era identifier");
-  });
+  return out;
 }
 
-const stylesheets = files.filter((file) => /\.(css|scss|sass|less|styl|stylus|pcss)$/i.test(file));
-if (stylesheets.length > 1) {
-  errors.push("Only one stylesheet is allowed; found " + stylesheets.length + ": " + stylesheets.join(", "));
+function extOf(file) {
+  const i = file.lastIndexOf('.');
+  return i >= 0 ? file.slice(i).toLowerCase() : '';
 }
-
-if (errors.length) {
-  for (const error of errors) console.error("FAIL: " + error);
+function normalizeSelector(sel) {
+  return sel.split(',').map((s) => s.trim().replace(/\s+/g, ' ')).filter(Boolean).sort().join(', ');
+}
+function normalizeDecls(block) {
+  return block.split(';').map((d) => d.trim().replace(/\s+/g, ' ').replace(/\s*:\s*/, ':')).filter(Boolean).join(';');
+}
+function cssIssues(cssText) {
+  const css = cssText.replace(/\/\*[\s\S]*?\*\//g, '');
+  const issues = [];
+  const seenSelectors = new Map();
+  const seenBlocks = new Map();
+  let idx = 0;
+  const skipWs = () => { while (idx < css.length && /\s/.test(css[idx])) idx++; };
+  const parseBlock = (context) => {
+    while (true) {
+      skipWs();
+      if (idx >= css.length) return;
+      if (css[idx] === '}') { idx++; return; }
+      const start = idx;
+      while (idx < css.length && css[idx] !== '{' && css[idx] !== ';' && css[idx] !== '}') idx++;
+      const prelude = css.slice(start, idx).trim().replace(/\s+/g, ' ');
+      if (idx >= css.length) return;
+      if (css[idx] === ';') { idx++; continue; }
+      if (css[idx] === '}') { idx++; return; }
+      idx++;
+      if (prelude.startsWith('@')) {
+        parseBlock(context ? `${context} > ${prelude}` : prelude);
+      } else if (prelude) {
+        const declStart = idx;
+        let depth = 1;
+        while (idx < css.length && depth > 0) {
+          if (css[idx] === '{') depth++;
+          else if (css[idx] === '}') depth--;
+          if (depth > 0) idx++;
+        }
+        const declText = css.slice(declStart, idx);
+        if (idx < css.length && css[idx] === '}') idx++;
+        const normSel = normalizeSelector(prelude);
+        const normDecl = normalizeDecls(declText);
+        if (normSel) {
+          const key = `${context}\0${normSel}`;
+          if (seenSelectors.has(key)) issues.push(`duplicate selector: ${normSel}`);
+          else seenSelectors.set(key, true);
+        }
+        if (normDecl) {
+          if (seenBlocks.has(normDecl)) issues.push(`duplicate rule block: ${normSel} duplicates ${seenBlocks.get(normDecl)}`);
+          else seenBlocks.set(normDecl, normSel);
+        }
+      } else {
+        parseBlock(context);
+      }
+    }
+  };
+  parseBlock('');
+  return issues;
+}
+function runSelfTests() {
+  const failures = [];
+  const check = (name, ok) => { if (!ok) failures.push(name); };
+  check('line-count-400', countLines('x\n'.repeat(400)) === 400 && !isOver400('x\n'.repeat(400)));
+  check('line-count-401', countLines('x\n'.repeat(401)) === 401 && isOver400('x\n'.repeat(401)));
+  check('line-count-trailing', countLines('x\n') === 1 && countLines('') === 0 && countLines('x') === 1);
+  check('css-duplicate-selector', cssIssues('.a{color:red}.a{color:blue}').length > 0);
+  check('css-duplicate-selector-media', cssIssues('@media (max-width:600px){.a{color:red}.a{color:blue}}').length > 0);
+  check('css-duplicate-selector-comma', cssIssues('.a,.b{color:red}.b,.a{color:blue}').length > 0);
+  check('css-duplicate-block', cssIssues('.a{color:red}.b{color:red}').length > 0);
+  check('css-duplicate-block-whitespace', cssIssues('.a{ color : red ; }.b{color:red}').length > 0);
+  check('css-clean', cssIssues('.a{color:red}.b{color:blue}@media (max-width:600px){.a{color:green}}').length === 0);
+  check('css-empty-ignored', cssIssues('.a{}.b{}').length === 0);
+  for (const n of ['server-fix.mjs', 'app_patch2.js', 'styles.final.css', 'old-server.mjs', 'backup.mjs', 'tmp.js', 'copy.js', 'appNew2.js', 'ui-v2.css', 'chatFix.mjs', 's15.js']) {
+    check(`patch-name-fail:${n}`, isPatchEraName(n));
+  }
+  for (const n of ['prefix.mjs', 'copyright.txt', 'holder.js', 'template.html', 'index.mjs', 'attempt.js', 'server/index.mjs']) {
+    check(`patch-name-pass:${n}`, !isPatchEraName(n));
+  }
+  check('identifier-fix', Boolean(patchEraToken('const chatFix=1')));
+  check('identifier-prefix', !patchEraToken('const prefix=1'));
+  return failures;
+}
+const selfFailures = runSelfTests();
+if (selfFailures.length) {
+  for (const f of selfFailures) console.log(`FAIL self-test: ${f}`);
   process.exit(1);
 }
-console.log("PASS: source size, stylesheet, and identifier guards");
+if (process.argv.includes('--self-test')) {
+  console.log('PASS self-test');
+  process.exit(0);
+}
+let files;
+try {
+  files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8' }).split('\0').filter(Boolean);
+} catch {
+  console.log('FAIL git ls-files');
+  process.exit(1);
+}
+const errors = [];
+const stylesheets = [];
+for (const file of files) {
+  if (isPatchEraName(file)) errors.push(`patch-era name: ${file}`);
+  if (file.startsWith('src/')) {
+    try { if (fs.lstatSync(file).isSymbolicLink()) errors.push(`symlink under src/: ${file}`); } catch {}
+  }
+  try { fs.lstatSync(file); } catch (error) { if (error.code === "ENOENT") continue; throw error; }
+  const ext = extOf(file);
+  if (ext === '.css') stylesheets.push(file);
+  if (TEXT_EXTS.has(ext)) {
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    if (isOver400(text)) errors.push(`over 400 lines: ${file} (${countLines(text)})`);
+    if (SOURCE_EXTS.has(ext) && SELF.has(file) === false && patchEraToken(stripComments(text, ext))) errors.push(`patch-era identifier "${patchEraToken(stripComments(text, ext))}" in ${file}`);
+  }
+}
+if (stylesheets.length > 1) errors.push(`multiple stylesheets: ${stylesheets.join(', ')}`);
+for (const file of stylesheets) {
+  try {
+    for (const issue of cssIssues(fs.readFileSync(file, 'utf8'))) errors.push(`${file}: ${issue}`);
+  } catch {}
+}
+if (errors.length) {
+  for (const e of errors) console.log(`FAIL ${e}`);
+  process.exit(1);
+}
+console.log('PASS guards');
