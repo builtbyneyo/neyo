@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neyo</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<aside id="sidebar">
+  <header>
+    <h1>Neyo</h1>
+    <p id="status" role="status"></p>
+  </header>
+  <section aria-labelledby="models-heading">
+    <h2 id="models-heading">Models</h2>
+    <ul id="models"></ul>
+  </section>
+  <section aria-labelledby="sessions-heading">
+    <h2 id="sessions-heading">Conversations</h2>
+    <ul id="sessions"></ul>
+  </section>
+</aside>
+<main id="chat">
+  <div id="messages" aria-live="polite"></div>
+  <p id="error" role="alert"></p>
+  <form id="composer">
+    <textarea id="input" rows="3" aria-label="Message"></textarea>
+    <button type="submit">Send</button>
+  </form>
+</main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
