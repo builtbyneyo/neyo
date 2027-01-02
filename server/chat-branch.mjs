@@ -33,6 +33,24 @@ export async function uniqueBranchTitle(config, baseTitle) {
   return base + " branch " + Date.now().toString(36);
 }
 
+async function rewindFork(config, sessionId, targetId) {
+  let rew = await mutateSession(config, sessionId, "rewind", { target_message_id: Number(targetId) });
+  if (!rew.ok && String(rew.error || "").includes("session_read_only")) {
+    const bind = await hermesJson(
+      config,
+      "POST",
+      "/api/sessions/" + encodeURIComponent(sessionId) + "/chat",
+      { message: ".", max_tokens: 1 },
+      30000,
+    );
+    if (bind.status !== 200 && bind.status !== 201) {
+      return { ok: false, error: bind.data?.error?.code || "branch_bind_failed" };
+    }
+    rew = await mutateSession(config, sessionId, "rewind", { target_message_id: Number(targetId) });
+  }
+  return rew;
+}
+
 export async function forkBranch(config, sessionId, messageId) {
   const msgRes = await hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(sessionId) + "/messages?order=oldest");
   if (msgRes.status !== 200) return { ok: false, status: msgRes.status, error: "session_not_found" };
@@ -50,22 +68,23 @@ export async function forkBranch(config, sessionId, messageId) {
   if ((forked.status !== 200 && forked.status !== 201) || !newId) {
     return { ok: false, status: forked.status || 502, error: forked.data?.error?.code || "branch_failed" };
   }
-  let trimmed = cutIndex >= messages.length;
-  if (cutIndex < messages.length) {
-    const fMsgsRes = await hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(newId) + "/messages?order=oldest");
-    const fMsgs = Array.isArray(fMsgsRes.data?.data) ? fMsgsRes.data.data : Array.isArray(fMsgsRes.data?.messages) ? fMsgsRes.data.messages : [];
-    const targetRow = fMsgs.slice(cutIndex).find((r) => r && r.id && (r.role === "user" || r.role === "assistant"));
-    if (targetRow && targetRow.id) {
-      const rew = await mutateSession(config, newId, "rewind", { target_message_id: Number(targetRow.id) });
-      if (rew.ok) {
-        trimmed = true;
-      } else if (!String(rew.error || "").includes("session_read_only")) {
-        await hermesJson(config, "DELETE", "/api/sessions/" + encodeURIComponent(newId)).catch(() => {});
-        return { ok: false, status: 502, error: rew.error || "rewind_failed" };
-      }
-    }
+  const tailVisible = messages.slice(cutIndex).filter((r) => r && r.id && (r.role === "user" || r.role === "assistant"));
+  if (tailVisible.length === 0) return { ok: true, sessionId: newId, title, trimmed: true };
+
+  const fMsgsRes = await hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(newId) + "/messages?order=oldest");
+  const fMsgs = Array.isArray(fMsgsRes.data?.data) ? fMsgsRes.data.data : Array.isArray(fMsgsRes.data?.messages) ? fMsgsRes.data.messages : [];
+  const fTail = fMsgs.slice(cutIndex).filter((r) => r && r.id && (r.role === "user" || r.role === "assistant"));
+  const targetRow = fTail.find((r) => r.role === "user") || fTail[0];
+  if (!targetRow || !targetRow.id) {
+    await hermesJson(config, "DELETE", "/api/sessions/" + encodeURIComponent(newId)).catch(() => {});
+    return { ok: false, status: 502, error: "branch_trim_target_missing" };
   }
-  return { ok: true, sessionId: newId, title, trimmed };
+  const rew = await rewindFork(config, newId, targetRow.id);
+  if (!rew.ok) {
+    await hermesJson(config, "DELETE", "/api/sessions/" + encodeURIComponent(newId)).catch(() => {});
+    return { ok: false, status: 502, error: rew.error || "rewind_failed" };
+  }
+  return { ok: true, sessionId: newId, title, trimmed: true };
 }
 
 export async function fallbackSearch(config, q, SESSION_ID) {

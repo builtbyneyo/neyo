@@ -303,7 +303,7 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
       }
       const forked = await forkBranch(config, id, messageId);
       if (!forked.ok) return json(res, forked.status || 502, { error: "branch_failed", message: forked.error || "Hermes could not branch this chat." }), true;
-      return json(res, 201, { session_id: forked.sessionId, parent_session_id: id, title: forked.title, mode: "hermes_fork" }), true;
+      return json(res, 201, { session_id: forked.sessionId, parent_session_id: id, title: forked.title, trimmed: forked.trimmed, mode: "hermes_fork" }), true;
     }
 
     if (kind === "rewind") {
