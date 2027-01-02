@@ -1,5 +1,4 @@
 const KEYWORDS = new Set("def return for in if elif else while import from class try except with as pass break continue and or not True False None lambda yield async await".split(" "));
-const BUILTINS = new Set("print range len append str int list dict set tuple enumerate zip map filter open".split(" "));
 function parseInline(parent, text) {
   let i = 0;
   let buf = "";
@@ -126,7 +125,6 @@ function highlightCode(code, text) {
       const m = text.slice(i).match(/^[A-Za-z_][A-Za-z0-9_]*/);
       const word = m[0];
       if (KEYWORDS.has(word)) span("tok-keyword", word);
-      else if (BUILTINS.has(word)) span("tok-builtin", word);
       else buf += word;
       i += word.length;
       continue;
@@ -153,10 +151,10 @@ function createCodeBlock(langRaw, codeText) {
     mark.setAttribute("viewBox", "0 0 24 24");
     mark.setAttribute("aria-hidden", "true");
     const a = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    a.setAttribute("fill", "#3776ab");
+    a.setAttribute("fill", "#1084fe");
     a.setAttribute("d", "M12 2c-2.2 0-4 .6-4 2.2V 6h4.2v.6H6.2C4.4 6.6 3 8.2 3 10.4v2.2c0 2 1.3 3.4 3 3.4h1.4v-2c0-2 1.6-3.4 3.6-3.4h4.2c1.6 0 2.8-1.3 2.8-2.8V 4.2C18 2.6 15.6 2 12 2zm-2.2 1.6a1 1 0 1 1 0 2 1 1 0 0 1 0-2z");
     const b = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    b.setAttribute("fill", "#ffd43b");
+    b.setAttribute("fill", "#1084fe");
     b.setAttribute("d", "M12 22c2.2 0 4-.6 4-2.2V18h-4.2v-.6h6c1.8 0 3.2-1.6 3.2-3.8v-2.2c0-2-1.3-3.4-3-3.4h-1.4v2c0 2-1.6 3.4-3.6 3.4H8.8C7.2 13.4 6 14.7 6 16.2v3.6C6 21.4 8.4 22 12 22zm2.2-1.6a.8.8 0 1 1 0-1.6.8.8 0 0 1 0 1.6z");
     mark.append(a, b);
     langSpan.appendChild(mark);
@@ -175,7 +173,22 @@ function createCodeBlock(langRaw, codeText) {
   path.setAttribute("d", "M5 15H4a2 2 0 0 1-2-2V 4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1");
   svg.appendChild(rect);
   svg.appendChild(path);
+  svg.classList.add("clip-mark");
   button.appendChild(svg);
+  const check = document.createElementNS(NS, "svg");
+  [["class", "check-mark"], ["viewBox", "0 0 24 24"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "2"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"], ["aria-hidden", "true"]].forEach(([k, v]) => check.setAttribute(k, v));
+  const checkPath = document.createElementNS(NS, "path");
+  checkPath.setAttribute("d", "M5 12.5 9.5 17 19 7");
+  check.appendChild(checkPath);
+  button.appendChild(check);
+  const round = document.createElementNS(NS, "svg");
+  [["class", "check-round"], ["viewBox", "0 0 24 24"], ["aria-hidden", "true"]].forEach(([k, v]) => round.setAttribute(k, v));
+  const circle = document.createElementNS(NS, "circle");
+  [["cx", "12"], ["cy", "12"], ["r", "10"], ["fill", "#1084fe"]].forEach(([k, v]) => circle.setAttribute(k, v));
+  const roundPath = document.createElementNS(NS, "path");
+  [["d", "M7.5 12.5 10.5 15.5 16.5 9"], ["fill", "none"], ["stroke", "#ffffff"], ["stroke-width", "2"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"]].forEach(([k, v]) => roundPath.setAttribute(k, v));
+  round.append(circle, roundPath);
+  button.appendChild(round);
   button.addEventListener("click", () => {
     if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
       try {
@@ -183,8 +196,12 @@ function createCodeBlock(langRaw, codeText) {
         if (result && typeof result.catch === "function") result.catch(() => {});
       } catch {}
     }
+    button.dataset.copied = "true";
     button.setAttribute("aria-label", "Copied");
-    setTimeout(() => button.setAttribute("aria-label", "Clipboard"), 1500);
+    setTimeout(() => {
+      delete button.dataset.copied;
+      button.setAttribute("aria-label", "Clipboard");
+    }, 1500);
   });
   figcaption.appendChild(langSpan);
   figcaption.appendChild(button);

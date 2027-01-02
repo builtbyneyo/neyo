@@ -48,6 +48,11 @@ async function writeClipboard(text, button) {
   }
 }
 
+function articleText(button) {
+  const body = button.closest(".message")?.querySelector(".message-body");
+  return body ? body.innerText : "";
+}
+
 function actionRow(text) {
   const row = document.createElement("div");
   row.className = "message-actions";
@@ -56,7 +61,7 @@ function actionRow(text) {
   button.className = "message-clipboard";
   button.setAttribute("aria-label", "Clipboard");
   button.appendChild(clipboardIcon());
-  button.addEventListener("click", () => writeClipboard(text, button));
+  button.addEventListener("click", () => writeClipboard(articleText(button), button));
   row.appendChild(button);
   return row;
 }
@@ -101,11 +106,30 @@ export function scrollMessagesToEnd() {
   updateScrollButton();
 }
 
+function coversText() {
+  const box = scrollBtn.getBoundingClientRect();
+  const walker = document.createTreeWalker(messagesEl, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  while (node) {
+    if (node.nodeValue.trim()) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) {
+        if (rect.left < box.right && rect.right > box.left && rect.top < box.bottom && rect.bottom > box.top) return true;
+      }
+    }
+    node = walker.nextNode();
+  }
+  return false;
+}
+
 function updateScrollButton() {
   if (!scrollBtn || !messagesEl) return;
   const thread = chatEl && chatEl.dataset.mode === "thread";
   const gap = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight;
-  scrollBtn.hidden = !thread || gap < 48;
+  const away = !thread || gap < 48;
+  scrollBtn.hidden = away;
+  if (!away && coversText()) scrollBtn.hidden = true;
 }
 
 export function initChat() {
