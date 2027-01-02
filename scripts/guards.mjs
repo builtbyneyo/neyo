@@ -193,7 +193,8 @@ for (const file of files) {
     if (SOURCE_EXTS.has(ext) && SELF.has(file) === false && sourcePatchToken(text, ext)) errors.push(`patch-era identifier "${sourcePatchToken(text, ext)}" in ${file}`);
   }
 }
-if (stylesheets.length > 1) errors.push(`multiple stylesheets: ${stylesheets.join(', ')}`);
+const allowedStyles = new Set(["public/app.css", "public/motion.css"]);
+if (stylesheets.some((file) => !allowedStyles.has(file)) || stylesheets.length > 2) errors.push("unexpected stylesheets: " + stylesheets.join(", "));
 for (const file of stylesheets) {
   try {
     for (const issue of cssIssues(fs.readFileSync(file, 'utf8'))) errors.push(`${file}: ${issue}`);

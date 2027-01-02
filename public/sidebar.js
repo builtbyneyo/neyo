@@ -1,3 +1,4 @@
+import { showMotion, hideMotion } from "./motion.js";
 const botsSection = document.querySelector("#bots-section");
 const botsEl = document.querySelector("#bots");
 const botsToggle = document.querySelector("#bots-toggle");
@@ -15,7 +16,8 @@ let renderChats = () => {};
 
 function setMenu(open) {
   if (!accountMenu) return;
-  accountMenu.hidden = !open;
+  if (open) showMotion(accountMenu);
+  else hideMotion(accountMenu, 120);
   for (const button of [accountBtn, accountGrid]) {
     if (button) button.setAttribute("aria-expanded", open ? "true" : "false");
   }

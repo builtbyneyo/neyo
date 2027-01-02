@@ -1,0 +1,195 @@
+@media (min-width: 769px) {
+  #sidebar {
+    transition:
+      width 170ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 110ms ease,
+      visibility 0s linear 0s;
+  }
+
+  #app[data-sidebar="collapsed"] #sidebar {
+    opacity: 0;
+    transition:
+      opacity 90ms ease,
+      width 80ms ease 70ms,
+      visibility 0s linear 150ms;
+  }
+}
+
+@media (max-width: 768px) {
+  #sidebar {
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  #backdrop {
+    display: block;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 130ms ease;
+  }
+
+  #app[data-drawer="open"] #backdrop {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+#account-menu,
+#model-picker,
+#model-picker-backdrop,
+.settings-layer {
+  transition:
+    opacity 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#model-picker[data-layout="sheet"],
+#model-picker-backdrop {
+  transition:
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.motion-enter,
+.motion-leave {
+  opacity: 0;
+}
+
+#account-menu.motion-enter,
+#account-menu.motion-leave,
+#model-picker[data-layout="popover"].motion-enter,
+#model-picker[data-layout="popover"].motion-leave {
+  transform: translateY(6px) scale(0.98);
+  transform-origin: bottom right;
+}
+
+#model-picker[data-layout="sheet"].motion-enter,
+#model-picker[data-layout="sheet"].motion-leave {
+  transform: translateY(100%);
+}
+
+.settings-dialog.motion-enter,
+.settings-dialog.motion-leave {
+  opacity: 0;
+  transform: scale(0.98);
+}
+
+.settings-dialog {
+  transition:
+    opacity 150ms ease,
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button {
+  transition: scale 90ms ease;
+}
+
+button:active {
+  scale: 0.97;
+}
+
+#composer {
+  transition:
+    border-color 120ms ease,
+    border-radius 140ms ease;
+}
+
+#app {
+  animation: app-in 180ms ease both;
+}
+
+@keyframes app-in {
+  from {
+    opacity: 0.001;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+#voice-stage {
+  animation: voice-in 160ms ease both;
+}
+
+@keyframes voice-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+#voice-stage[data-status="listening"] #voice-orb,
+#voice-stage[data-status="speaking"] #voice-orb {
+  animation: orb-form 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes orb-form {
+  from {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+#voice-stage[data-status="muted"] #voice-orb {
+  animation: orb-mute 160ms ease both;
+}
+
+@keyframes orb-mute {
+  from {
+    opacity: 0.35;
+    transform: scale(0.72);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1.0);
+  }
+}
+
+#voice-wave[data-kind="bars"] rect {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bar-pulse 900ms ease-in-out infinite;
+}
+
+@keyframes bar-pulse {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+
+  50% {
+    transform: scaleY(0.72);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+:root[data-reduce-motion="true"] *,
+:root[data-reduce-motion="true"] *::before,
+:root[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
+}

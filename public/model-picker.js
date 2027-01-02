@@ -1,3 +1,4 @@
+import { showMotion, hideMotion } from "./motion.js";
 const storageKey = "neyo.selectedModel";
 
 function modelId(value) {
@@ -153,15 +154,17 @@ export function initModelPicker({ pill, label, shortModelName }) {
   }
 
   function setOpen(open) {
-    menu.hidden = !open;
+    const mobile = window.matchMedia("(max-width: 700px)").matches;
     pill.setAttribute("aria-expanded", open ? "true" : "false");
     pill.dataset.open = open ? "true" : "false";
     if (open) {
+      showMotion(menu);
       renderRows();
       place();
-
+      if (mobile) showMotion(backdrop);
     } else {
-      backdrop.hidden = true;
+      hideMotion(menu, mobile ? 200 : 120);
+      hideMotion(backdrop, 200);
     }
   }
 

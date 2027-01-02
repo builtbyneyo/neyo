@@ -174,6 +174,7 @@ test("settings interactions and layout", { timeout: 60000 }, async (t) => {
       await open();
       await click('.settings-nav-item[data-section="connection"]');
       await click(".settings-backdrop");
+      await until(() => ev(() => document.querySelector("#settings-layer").hidden), "settings did not finish closing");
       await ev(() => { window.savedPanel = document.querySelector(".settings-panel"); });
       await releaseLive();
       assert.equal(await ev(() => window.savedPanel === document.querySelector(".settings-panel")), true, "closed settings do not render");
@@ -195,11 +196,13 @@ test("settings interactions and layout", { timeout: 60000 }, async (t) => {
     await t.test("closing settings returns focus to the account button", async () => {
       await open();
       await escape();
+      await until(() => ev(() => document.querySelector("#settings-layer").hidden), "settings did not finish closing");
       assert.equal((await state()).open, false);
       assert.equal((await state()).focused, "account-btn");
 
       await open();
       await click(".settings-backdrop");
+      await until(() => ev(() => document.querySelector("#settings-layer").hidden), "settings did not finish closing");
       assert.equal((await state()).open, false);
       assert.equal((await state()).focused, "account-btn");
 
@@ -207,6 +210,7 @@ test("settings interactions and layout", { timeout: 60000 }, async (t) => {
       await click("#sidebar-expand");
       await open();
       await click(".settings-close");
+      await until(() => ev(() => document.querySelector("#settings-layer").hidden), "settings did not finish closing");
       assert.equal((await state()).open, false);
       assert.equal((await state()).focused, "account-btn");
       await viewport(1920, 1072);
@@ -317,11 +321,13 @@ test("settings interactions and layout", { timeout: 60000 }, async (t) => {
       await ev(() => { document.querySelector("#voice-btn").focus(); document.querySelector("#voice-btn").click(); });
       await open();
       await escape();
+      await until(() => ev(() => document.querySelector("#settings-layer").hidden), "settings did not finish closing");
       assert.equal((await state()).open, false);
       assert.equal(await voiceOpen(), true);
 
       await click("#account-btn");
       await escape();
+      await until(() => ev(() => document.querySelector("#account-menu").hidden), "account menu did not finish closing");
       assert.equal((await state()).menuHidden, true);
       assert.equal(await voiceOpen(), true);
 
