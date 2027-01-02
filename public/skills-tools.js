@@ -3,7 +3,7 @@ import { button, content, openSettings } from "./memory-settings.js";
 import { hideMotion, isMotionOpen, showMotion } from "./motion.js";
 import { registerOverlay } from "./overlay-stack.js";
 import { bot, el, isPhone, openRoutines } from "./routines.js";
-import { controller, enabledState, matches, renderList, switchControl, toggle } from "./automation-controls.js";
+import { controller, enabledState, matches, openSkillsTools, renderList, switchControl, toggle } from "./automation-controls.js";
 export { openSkillsTools } from "./automation-controls.js";
 
 const sections = [

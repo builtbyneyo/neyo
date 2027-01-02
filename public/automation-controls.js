@@ -1,5 +1,5 @@
 import { showToast } from "./chat-menu.js";
-import { el, loadError, request } from "./routines.js";
+import { el, loadError, page, request, searchField } from "./routines.js";
 
 const pending = new Map();
 const redraws = new Set();
@@ -8,7 +8,7 @@ function notify() {
   for (const fn of redraws) fn();
 }
 
-async export function toggle(profile, kind, item) {
+export async function toggle(profile, kind, item) {
   const key = profile + ":" + kind + ":" + item.name;
   if (pending.has(key)) return;
   const enabled = !item.enabled;

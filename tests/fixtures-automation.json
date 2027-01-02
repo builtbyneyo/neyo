@@ -1,0 +1,203 @@
+{
+  "job": {
+    "id": "9eb7a45fc735",
+    "name": "probe-5c",
+    "prompt": "Reply with probe",
+    "skills": [],
+    "skill": null,
+    "model": null,
+    "provider": null,
+    "base_url": null,
+    "script": null,
+    "no_agent": false,
+    "monitor_script": null,
+    "monitor_url": null,
+    "monitor_state": null,
+    "context_from": null,
+    "schedule": {
+      "kind": "cron",
+      "expr": "0 9 1 1 *",
+      "display": "0 9 1 1 *"
+    },
+    "schedule_display": "0 9 1 1 *",
+    "repeat": {
+      "times": null,
+      "completed": 0
+    },
+    "enabled": false,
+    "state": "paused",
+    "paused_at": "2027-01-02T11:37:30.342336-08:00",
+    "paused_reason": "Created paused; awaiting operator approval.",
+    "created_at": "2027-01-02T11:37:30.342336-08:00",
+    "next_run_at": null,
+    "last_run_at": null,
+    "last_status": null,
+    "last_error": null,
+    "last_delivery_error": null,
+    "last_delivery_unverified": null,
+    "last_failure": null,
+    "failure_streak": 0,
+    "deliver": "local",
+    "enabled_toolsets": null,
+    "workdir": null
+  },
+  "skills": [
+    {
+      "name": "claude-code",
+      "description": "Delegate coding to Claude Code CLI (features, PRs).",
+      "category": "autonomous-ai-agents",
+      "locked": false,
+      "enabled": true,
+      "usage": 0,
+      "provenance": "bundled"
+    },
+    {
+      "name": "codex",
+      "description": "Delegate coding to OpenAI Codex CLI (features, PRs).",
+      "category": "autonomous-ai-agents",
+      "locked": false,
+      "enabled": true,
+      "usage": 0,
+      "provenance": "bundled"
+    },
+    {
+      "name": "computer-use",
+      "description": "Drive desktop apps using screenshots and UI controls.",
+      "category": "autonomous-ai-agents",
+      "locked": false,
+      "enabled": true,
+      "usage": 0,
+      "provenance": "bundled"
+    }
+  ],
+  "toolsets": [
+    {
+      "name": "web",
+      "label": "🔍 Web Search & Scraping",
+      "description": "web_search, web_extract",
+      "enabled": true,
+      "configured": true,
+      "tools": [
+        "web_extract",
+        "web_search"
+      ]
+    },
+    {
+      "name": "file",
+      "label": "📁 File Operations",
+      "description": "read, write, patch, search",
+      "enabled": true,
+      "configured": true,
+      "tools": [
+        "patch",
+        "read_file",
+        "search_files",
+        "write_file"
+      ]
+    },
+    {
+      "name": "tts",
+      "label": "🔊 Text-to-Speech",
+      "description": "text_to_speech",
+      "enabled": false,
+      "configured": true,
+      "tools": [
+        "text_to_speech"
+      ]
+    },
+    {
+      "name": "todo",
+      "label": "📋 Task Planning",
+      "description": "todo_list",
+      "enabled": true,
+      "configured": true,
+      "tools": [
+        "todo_list"
+      ]
+    },
+    {
+      "name": "memory",
+      "label": "💾 Memory",
+      "description": "persistent memory across sessions",
+      "enabled": true,
+      "configured": true,
+      "tools": [
+        "memory"
+      ]
+    }
+  ],
+  "dashboard": [
+    {
+      "name": "web",
+      "label": "Web Search & Scraping",
+      "description": "web_search, web_extract",
+      "platform": "cli",
+      "platform_label": "CLI",
+      "enabled": true,
+      "available": true,
+      "configured": true,
+      "tools": [
+        "web_extract",
+        "web_search"
+      ]
+    },
+    {
+      "name": "file",
+      "label": "File Operations",
+      "description": "read, write, patch, search",
+      "platform": "cli",
+      "platform_label": "CLI",
+      "enabled": true,
+      "available": true,
+      "configured": true,
+      "tools": [
+        "patch",
+        "read_file",
+        "search_files",
+        "write_file"
+      ]
+    },
+    {
+      "name": "tts",
+      "label": "Text-to-Speech",
+      "description": "text_to_speech",
+      "platform": "cli",
+      "platform_label": "CLI",
+      "enabled": true,
+      "available": true,
+      "configured": true,
+      "tools": [
+        "text_to_speech"
+      ]
+    },
+    {
+      "name": "todo",
+      "label": "Task Planning",
+      "description": "todo_list",
+      "platform": "cli",
+      "platform_label": "CLI",
+      "enabled": true,
+      "available": true,
+      "configured": true,
+      "tools": [
+        "todo_list"
+      ]
+    },
+    {
+      "name": "memory",
+      "label": "Memory",
+      "description": "persistent memory across sessions",
+      "platform": "cli",
+      "platform_label": "CLI",
+      "enabled": true,
+      "available": true,
+      "configured": true,
+      "tools": [
+        "memory"
+      ]
+    }
+  ],
+  "invalid": {
+    "error": "Invalid schedule 'nonsense schedule'. Use:\n  - Interval: '30m', 'every 30m', 'every 2h' (recurring)\n  - One-shot delay: 'in 30m', 'in 2h' (fires once)\n  - Weekly/daily: 'every monday 9am', 'weekdays at 9am' (recurring)\n  - Cron: '0 9 * * *' (cron expression)\n  - Timestamp: '2026-02-03T14:00:00' (one-shot at time)"
+  }
+}
