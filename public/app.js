@@ -1,23 +1,20 @@
 import { initTheme } from "./theme.js";
 import { initShell } from "./shell.js";
+import { initSidebar, loadSidebar, chatsAreExpanded, collapsedChatCount, updateChatsToggle } from "./sidebar.js";
 
-const statusEl = document.querySelector("#status");
 const statusDot = document.querySelector("#status-dot");
-const modelsEl = document.querySelector("#models");
-const modelsToggle = document.querySelector("#models-toggle");
+const statusText = document.querySelector("#status-text");
 const sessionsEl = document.querySelector("#sessions");
 const chatEl = document.querySelector("#chat");
 const messagesEl = document.querySelector("#messages");
 const errorEl = document.querySelector("#error");
 const inputEl = document.querySelector("#input");
 const sendBtn = document.querySelector("#send-btn");
+const modelPill = document.querySelector("#model-pill");
 const activeModelEl = document.querySelector("#active-model");
 const newChatBtn = document.querySelector("#new-chat");
 
 let currentSessionId = null;
-let currentModel = "";
-let modelList = [];
-let modelsExpanded = false;
 let sessionList = [];
 
 function showError(text) {
@@ -25,7 +22,7 @@ function showError(text) {
 }
 function setConnected(value, label) {
   if (statusDot) statusDot.dataset.connected = value ? "true" : "false";
-  if (statusEl) statusEl.textContent = label;
+  if (statusText) statusText.textContent = label;
 }
 function textOf(content) {
   if (typeof content === "string") return content;
@@ -42,58 +39,16 @@ async function fetchJson(url, options) {
   }
   return data;
 }
-function flattenModels(payload) {
-  const seen = new Set();
-  const out = [];
-  const providers = Array.isArray(payload?.providers) ? [...payload.providers] : [];
-  providers.sort((a, b) => Number(Boolean(b?.is_current)) - Number(Boolean(a?.is_current)));
-  for (const provider of providers) {
-    for (const entry of provider?.models || []) {
-      const id = typeof entry === "string" ? entry : entry?.id || "";
-      if (id && !seen.has(id)) { seen.add(id); out.push(id); }
-    }
-  }
-  if (!out.length && Array.isArray(payload?.data)) {
-    for (const entry of payload.data) {
-      const id = typeof entry === "string" ? entry : entry?.id || "";
-      if (id && !seen.has(id)) { seen.add(id); out.push(id); }
-    }
-  }
-  return out;
-}
-function renderModels() {
-  if (!modelsEl) return;
-  modelsEl.replaceChildren();
-  const list = modelsExpanded || modelList.length <= 4 ? modelList : modelList.slice(0, 4);
-  if (!modelsExpanded && currentModel && !list.includes(currentModel) && modelList.includes(currentModel)) {
-    list.splice(3, 1, currentModel);
-  }
-  for (const id of list) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "model-row";
-    button.textContent = id;
-    if (id === currentModel) button.setAttribute("aria-current", "true");
-    button.addEventListener("click", () => {
-      currentModel = id;
-      if (activeModelEl) activeModelEl.textContent = id;
-      renderModels();
-    });
-    modelsEl.appendChild(button);
-  }
-  if (modelsToggle) {
-    modelsToggle.hidden = modelList.length <= 4;
-    modelsToggle.textContent = modelsExpanded ? "Show less" : "Show more";
-  }
+function shortModelName(id) {
+  const base = String(id || "").split("/").pop() || "";
+  const word = base.split(/[-_:@]/)[0] || "";
+  return word ? word.charAt(0).toUpperCase() + word.slice(1) : "";
 }
 async function loadHealth() {
   try {
     const health = await fetchJson("/hermes/v1/health");
-    if (health?.status === "ok") {
-      setConnected(true, "Connected to Hermes" + (health.version ? " " + health.version : ""));
-    } else {
-      setConnected(false, "Hermes unavailable");
-    }
+    if (health?.status === "ok") setConnected(true, "Connected to Hermes" + (health.version ? " " + health.version : ""));
+    else setConnected(false, "Hermes unavailable");
   } catch {
     setConnected(false, "Hermes unavailable");
   }
@@ -101,10 +56,12 @@ async function loadHealth() {
 async function loadModels() {
   try {
     const payload = await fetchJson("/hermes/api/model/options");
-    modelList = flattenModels(payload);
-    currentModel = payload?.model || modelList[0] || "";
-    if (activeModelEl) activeModelEl.textContent = currentModel;
-    renderModels();
+    const label = shortModelName(payload?.model);
+    if (activeModelEl) activeModelEl.textContent = label;
+    if (modelPill) {
+      modelPill.hidden = !label;
+      modelPill.title = payload?.model || "";
+    }
   } catch (error) {
     showError("Models unavailable: " + error.message);
   }
@@ -126,30 +83,50 @@ function renderMessage(role, content) {
   messagesEl.appendChild(article);
   messagesEl.scrollTop = messagesEl.scrollHeight;
 }
+function closeDrawer() {
+  const app = document.querySelector("#app");
+  if (app) app.dataset.drawer = "closed";
+}
 function renderSessions() {
   if (!sessionsEl) return;
   sessionsEl.replaceChildren();
-  if (!sessionList.length) {
-    const empty = document.createElement("p");
-    empty.className = "session-empty";
-    empty.textContent = "No conversations yet";
-    sessionsEl.appendChild(empty);
-    return;
-  }
-  for (const session of sessionList) {
+  const visible = chatsAreExpanded() ? sessionList : sessionList.slice(0, collapsedChatCount());
+  for (const session of visible) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "session-row";
-    button.textContent = session.title || session.preview || session.id;
+    button.textContent = session.label;
+    button.title = session.label;
     if (session.id === currentSessionId) button.setAttribute("aria-current", "true");
     button.addEventListener("click", () => selectSession(session.id));
     sessionsEl.appendChild(button);
   }
+  updateChatsToggle(sessionList.length);
+}
+async function firstUserMessage(id) {
+  try {
+    const payload = await fetchJson("/hermes/api/sessions/" + encodeURIComponent(id) + "/messages?order=oldest");
+    const first = (payload?.data || []).find((msg) => msg.role === "user");
+    return textOf(first?.content).replace(/\s+/g, " ").trim();
+  } catch {
+    return "";
+  }
+}
+async function labelSessions(sessions) {
+  const labeled = [];
+  for (const session of sessions) {
+    if (session.hidden || session.archived) continue;
+    let label = String(session.title || "").trim() || String(session.preview || "").replace(/\s+/g, " ").trim();
+    if (!label && Number(session.message_count) > 0) label = await firstUserMessage(session.id);
+    if (!label) continue;
+    labeled.push({ id: session.id, label });
+  }
+  return labeled;
 }
 async function loadSessions() {
   try {
-    const payload = await fetchJson("/hermes/api/sessions");
-    sessionList = Array.isArray(payload?.data) ? payload.data : [];
+    const payload = await fetchJson("/hermes/api/sessions?limit=100");
+    sessionList = await labelSessions(Array.isArray(payload?.data) ? payload.data : []);
     renderSessions();
   } catch (error) {
     showError("Conversations unavailable: " + error.message);
@@ -158,8 +135,7 @@ async function loadSessions() {
 async function selectSession(id) {
   currentSessionId = id;
   showError("");
-  const app = document.querySelector("#app");
-  if (app) app.dataset.drawer = "closed";
+  closeDrawer();
   if (chatEl) chatEl.dataset.mode = "thread";
   if (messagesEl) messagesEl.replaceChildren();
   renderSessions();
@@ -175,8 +151,7 @@ async function selectSession(id) {
 function startNewChat() {
   currentSessionId = null;
   showError("");
-  const app = document.querySelector("#app");
-  if (app) app.dataset.drawer = "closed";
+  closeDrawer();
   if (chatEl) chatEl.dataset.mode = "home";
   if (messagesEl) messagesEl.replaceChildren();
   renderSessions();
@@ -218,16 +193,12 @@ async function handleSubmit() {
   }
 }
 
-if (modelsToggle) {
-  modelsToggle.addEventListener("click", () => {
-    modelsExpanded = !modelsExpanded;
-    renderModels();
-  });
-}
 if (newChatBtn) newChatBtn.addEventListener("click", startNewChat);
 
 initTheme();
 initShell({ onSubmit: handleSubmit });
+initSidebar(renderSessions);
 loadHealth();
 loadModels();
+loadSidebar(fetchJson);
 loadSessions();

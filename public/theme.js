@@ -1,40 +1,34 @@
-export function initTheme() {
-  const key = "neyo.theme";
-  const toggle = document.querySelector("#theme-toggle");
-  const media = window.matchMedia("(prefers-color-scheme: dark)");
-  let preference = "system";
+const key = "neyo.theme";
+const media = window.matchMedia("(prefers-color-scheme: dark)");
+let preference = "system";
+try {
+  const stored = window.localStorage.getItem(key);
+  if (stored === "light" || stored === "dark" || stored === "system") preference = stored;
+} catch {
+  preference = "system";
+}
+
+function applyTheme() {
+  if (preference === "dark") document.documentElement.dataset.theme = "dark";
+  else if (preference === "light") document.documentElement.dataset.theme = "light";
+  else document.documentElement.dataset.theme = media.matches ? "dark" : "light";
+  document.querySelectorAll("[data-theme-choice]").forEach((item) => {
+    item.setAttribute("aria-checked", item.dataset.themeChoice === preference ? "true" : "false");
+  });
+}
+
+export function setThemePreference(next) {
+  if (next !== "light" && next !== "dark" && next !== "system") return;
+  preference = next;
   try {
-    const stored = window.localStorage.getItem(key);
-    if (stored === "light" || stored === "dark" || stored === "system") {
-      preference = stored;
-    }
+    window.localStorage.setItem(key, preference);
   } catch {
-    preference = "system";
+    preference = next;
   }
-  function resolveTheme() {
-    if (preference === "dark") return "dark";
-    if (preference === "light") return "light";
-    return media.matches ? "dark" : "light";
-  }
-  function applyTheme() {
-    document.documentElement.dataset.theme = resolveTheme();
-    if (toggle) {
-      toggle.dataset.preference = preference;
-      toggle.setAttribute("aria-label", "Theme: " + preference);
-      toggle.title = "Theme: " + preference;
-    }
-  }
-  if (toggle) {
-    toggle.addEventListener("click", () => {
-      preference = preference === "system" ? "light" : preference === "light" ? "dark" : "system";
-      try {
-        window.localStorage.setItem(key, preference);
-      } catch {
-        preference = preference;
-      }
-      applyTheme();
-    });
-  }
+  applyTheme();
+}
+
+export function initTheme() {
   if (typeof media.addEventListener === "function") {
     media.addEventListener("change", () => {
       if (preference === "system") applyTheme();

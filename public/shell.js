@@ -5,31 +5,26 @@ export function initShell(options = {}) {
   const expandBtn = document.querySelector("#sidebar-expand");
   const input = document.querySelector("#input");
   const composer = document.querySelector("#composer");
+  const voiceBtn = document.querySelector("#voice-btn");
+  const sendBtn = document.querySelector("#send-btn");
   const searchButtons = document.querySelectorAll("#sidebar-search, #topbar-search");
-  function isMobile() {
-    return window.innerWidth <= 768;
-  }
-  function closeDrawer() {
+  const isMobile = () => window.innerWidth <= 768;
+  const closeDrawer = () => {
     if (app) app.dataset.drawer = "closed";
-  }
-  function toggleSidebar() {
-    if (!app) return;
-    if (isMobile()) {
-      app.dataset.drawer = app.dataset.drawer === "open" ? "closed" : "open";
-    } else {
-      app.dataset.sidebar = app.dataset.sidebar === "open" ? "collapsed" : "open";
-    }
-  }
+  };
   if (collapseBtn) {
     collapseBtn.addEventListener("click", () => {
-      if (isMobile()) {
-        closeDrawer();
-      } else if (app) {
-        app.dataset.sidebar = "collapsed";
-      }
+      if (isMobile()) closeDrawer();
+      else if (app) app.dataset.sidebar = "collapsed";
     });
   }
-  if (expandBtn) expandBtn.addEventListener("click", toggleSidebar);
+  if (expandBtn) {
+    expandBtn.addEventListener("click", () => {
+      if (!app) return;
+      if (isMobile()) app.dataset.drawer = app.dataset.drawer === "open" ? "closed" : "open";
+      else app.dataset.sidebar = app.dataset.sidebar === "open" ? "collapsed" : "open";
+    });
+  }
   if (backdrop) backdrop.addEventListener("click", closeDrawer);
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && isMobile()) closeDrawer();
@@ -42,20 +37,23 @@ export function initShell(options = {}) {
   });
   function syncComposer() {
     if (!input || !composer) return;
-    if (input.value.trim().length > 0) {
-      composer.dataset.state = "typed";
-    } else if (document.activeElement === input) {
-      composer.dataset.state = "focused";
-    } else {
-      composer.dataset.state = "idle";
-    }
+    const typed = input.value.trim().length > 0;
+    composer.dataset.state = typed ? "typed" : document.activeElement === input ? "focused" : "idle";
+    if (voiceBtn) voiceBtn.hidden = typed;
+    if (sendBtn) sendBtn.hidden = !typed;
   }
   function growInput() {
     if (!input) return;
-    input.style.height = "auto";
-    const nextHeight = Math.min(input.scrollHeight, 160);
-    input.style.height = nextHeight + "px";
     syncComposer();
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 160) + "px";
+  }
+  function fillComposer(text) {
+    if (!input) return;
+    input.value = text;
+    growInput();
+    input.focus();
+    input.setSelectionRange(text.length, text.length);
   }
   if (input) {
     input.addEventListener("input", growInput);
@@ -64,13 +62,14 @@ export function initShell(options = {}) {
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
-        if (typeof options.onSubmit === "function") {
-          options.onSubmit();
-        } else if (composer && typeof composer.requestSubmit === "function") {
-          composer.requestSubmit();
-        }
+        if (typeof options.onSubmit === "function") options.onSubmit();
       }
     });
+    const syncPlaceholder = () => {
+      input.placeholder = isMobile() ? "Ask anything..." : "Ask, create images, or build anything...";
+    };
+    window.addEventListener("resize", syncPlaceholder);
+    syncPlaceholder();
   }
   if (composer) {
     composer.addEventListener("submit", (event) => {
@@ -79,12 +78,7 @@ export function initShell(options = {}) {
     });
   }
   document.querySelectorAll(".suggestion").forEach((button) => {
-    button.addEventListener("click", () => {
-      if (!input) return;
-      input.value = button.dataset.prompt || button.textContent.trim();
-      growInput();
-      input.focus();
-    });
+    button.addEventListener("click", () => fillComposer(button.dataset.prompt || ""));
   });
   function syncViewport() {
     if (window.visualViewport) {
