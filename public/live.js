@@ -1,4 +1,5 @@
 import { renderMarkdown } from "./markdown.js";
+import { formatToolLabel, renderControlCard, renderSubagents, settleAllPendingCards, settleControlCard } from "./agent-cards.js";
 
 function toolText(content) {
   const text = String(content || "");
@@ -53,9 +54,11 @@ export function createLiveReply(messagesEl) {
   thinking.innerHTML = SPINNER + "<span>Thinking</span>";
   const tools = document.createElement("div");
   tools.className = "tool-steps";
+  const cards = document.createElement("div");
+  cards.className = "agent-cards";
   const body = document.createElement("div");
   body.className = "message-body";
-  article.append(thinking, tools, body);
+  article.append(thinking, tools, cards, body);
   messagesEl.appendChild(article);
   const started = Date.now();
   let text = "";
@@ -106,16 +109,8 @@ export function createLiveReply(messagesEl) {
         toolRows.set(key, row);
       }
       const name = String(data.tool_name || data.tool || "tool");
-      if (kind === "tool.started") {
-        row.dataset.state = "running";
-        row.textContent = "Using " + name + (data.preview ? ": " + String(data.preview).slice(0, 120) : "");
-      } else if (kind === "tool.failed") {
-        row.dataset.state = "failed";
-        row.textContent = name + " failed";
-      } else {
-        row.dataset.state = "done";
-        row.textContent = "Used " + name;
-      }
+      row.dataset.state = kind === "tool.started" ? "running" : kind === "tool.failed" ? "failed" : "done";
+      row.textContent = formatToolLabel(kind, name, data.preview || data.args?.url || data.args?.task || data.args?.goal || "");
       if (text.trim()) thinking.hidden = true;
     },
     toolResult(name, content) {
@@ -130,6 +125,9 @@ export function createLiveReply(messagesEl) {
         }
       }
     },
+    control(ctrl) { renderControlCard(cards, ctrl); },
+    settleControl(pid, label) { settleControlCard(cards, pid, label); },
+    subagents(list) { renderSubagents(tools, list); },
     seconds() {
       return Math.max(1, Math.round((Date.now() - started) / 1000));
     },
@@ -151,7 +149,7 @@ export function createLiveReply(messagesEl) {
           addThought(article, fullReasoning, this.seconds());
         }
       }
-      if (stopped) article.dataset.stopped = "true";
+      if (stopped) { article.dataset.stopped = "true"; settleAllPendingCards(cards, "Stopped before approval"); }
       for (const row of toolRows.values()) if (row.dataset.state === "running") row.dataset.state = stopped ? "stopped" : "done";
       return article;
     },
@@ -187,7 +185,7 @@ export function addStoredTools(article, steps) {
     const row = document.createElement("div");
     row.className = "tool-step";
     row.dataset.state = "done";
-    row.textContent = "Used " + step.name;
+    row.textContent = formatToolLabel("tool.completed", step.name, "");
     if (step.result) {
       const detail = document.createElement("span");
       detail.className = "tool-result";

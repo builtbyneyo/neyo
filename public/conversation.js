@@ -79,6 +79,12 @@ export function createReplyTracker(messagesEl) {
       } else if (event === "tool.started" || event === "tool.completed" || event === "tool.failed") {
         live.tool(event, data);
         if (event !== "tool.started") tools.push({ name: String(data.tool_name || "tool"), result: data.preview || "" });
+      } else if (event === "neyo.control") {
+        live.control(data);
+      } else if (event === "neyo.control.settled") {
+        live.settleControl(data.promptId, data.label);
+      } else if (event === "neyo.subagents") {
+        live.subagents(data.subagents);
       } else if (event === "assistant.completed" && typeof data.content === "string" && data.content && !live.text) live.setText(data.content);
       else if ((event === "run.completed" || event === "run.cancelled" || event === "run.failed") && Array.isArray(data.messages)) {
         // Hermes 1.1.2 sends reasoning for the turn only in the terminal run event and stored rows.

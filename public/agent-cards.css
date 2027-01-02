@@ -1,0 +1,162 @@
+.agent-cards {
+  display: flex;
+  flex-direction: column;
+}
+
+.agent-cards:empty {
+  display: none;
+}
+
+.agent-card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 730px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  margin: 8px 0;
+}
+
+.agent-card-title {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--text);
+  margin: 0 0 6px;
+}
+
+.agent-card-desc {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-secondary);
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.agent-card-code {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 13px;
+  line-height: 1.45;
+  background: var(--surface-subtle);
+  border-radius: 8px;
+  padding: 8px 10px;
+  max-height: calc(1.45em * 6 + 16px);
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0 0 12px;
+  color: var(--text);
+}
+
+.agent-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.agent-btn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 14px;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.agent-btn-deny {
+  background: var(--danger);
+  color: #ffffff;
+  border-color: var(--danger);
+}
+
+.agent-btn-once {
+  background: var(--text);
+  color: var(--surface);
+  border-color: transparent;
+}
+
+.agent-btn-session {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+.agent-btn:disabled,
+.agent-choice-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.agent-card-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.agent-choice-btn {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.agent-input-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.agent-input {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.agent-card-status {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.agent-card-error {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--danger);
+  margin: 8px 0 0;
+}
+
+@media (max-width: 700px) {
+  .agent-card-actions {
+    flex-direction: column;
+  }
+  .agent-card-actions .agent-btn {
+    width: 100%;
+  }
+}

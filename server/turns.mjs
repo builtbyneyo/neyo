@@ -1,3 +1,4 @@
+import { recordTurnEvent, startRunControlObserver } from "./agent-controls.mjs";
 import { DEFAULT_TONE, hermesHeaders, hermesJson, redact } from "./hermes.mjs";
 import { hermesDefaultModel } from "./defaults.mjs";
 import { createStreamRedactor, redactSecrets, redactValue, secretList } from "./redact.mjs";
@@ -69,6 +70,7 @@ function push(turn, event, data) {
 function finish(turn, status) {
   if (turn.done) return;
   flushHeld(turn);
+  turn.stopObserver?.();
   turn.done = true;
   turn.resolveRunId?.();
   turn.status = status;
@@ -209,6 +211,7 @@ async function runTurnSteps(config, store, turn, input) {
     const body = { message: buildHermesMessage(turn.message, input.attachments), system_message: DEFAULT_TONE };
     if (input.model) body.model = input.model;
     if (input.reasoningEffort) body.model_options = { reasoning: input.reasoningEffort === "none" ? { enabled: false } : { enabled: true, effort: input.reasoningEffort } };
+    turn.stopObserver = startRunControlObserver(config, store, turn, push);
     const response = await fetch(config.hermesBaseUrl + upstreamPath(config, "/api/sessions/" + encodeURIComponent(turn.sessionId) + "/chat/stream"), {
       method: "POST",
       headers: hermesHeaders(config, { "Content-Type": "application/json", Accept: "text/event-stream" }),
@@ -232,6 +235,8 @@ async function runTurnSteps(config, store, turn, input) {
       if (typeof data.run_id === "string") { turn.runId = data.run_id; turn.resolveRunId?.(); if (turn.stopped && !turn.stopSent) { turn.stopSent = true; turn.stopPromise = hermesJson(config, "POST", "/v1/runs/" + encodeURIComponent(turn.runId) + "/stop", {}).catch(() => null); } }
       if (event === "done") return;
       if (event.startsWith("run.") && event !== "run.started") terminal = event.slice(4);
+      const ctrl = recordTurnEvent(config, store, turn, event, data);
+      if (ctrl) push(turn, "neyo.control", ctrl);
       push(turn, event, data);
     };
     while (true) {

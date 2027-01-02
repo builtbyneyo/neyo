@@ -6,6 +6,7 @@ import { initModelPicker } from "./model-picker.js";
 import { initSettings } from "./settings.js";
 import { initVoice } from "./voice.js";
 import { initSpeech } from "./speech.js";
+import { renderControlCard, renderSubagents } from "./agent-cards.js";
 import { initAttachments } from "./attachments.js";
 import { addStoredTools, addThought } from "./live.js";
 import { createReplyTracker, readDraft, writeDraft } from "./conversation.js";
@@ -270,13 +271,36 @@ function restoreDraft() {
 }
 async function loadHistory(id) {
   const historyToken = viewToken;
-  const [payload, attData] = await Promise.all([
+  const [payload, attData, ctrlData] = await Promise.all([
     fetchJson("/hermes/api/sessions/" + encodeURIComponent(id) + "/messages?order=oldest"),
     fetchJson("/api/chat/sessions/" + encodeURIComponent(id) + "/attachments").catch(() => ({ attachments: [] })),
+    fetchJson("/api/chat/sessions/" + encodeURIComponent(id) + "/controls").catch(() => ({ controls: [], subagents: [] })),
   ]);
   if (historyToken !== viewToken || id !== currentSessionId) return;
   clearMessages();
   renderHistory(payload?.data || [], { ...historyHelpers, sessionId: id, attachments: attData?.attachments || [] });
+  const controls = Array.isArray(ctrlData?.controls) ? ctrlData.controls : [];
+  const subagents = Array.isArray(ctrlData?.subagents) ? ctrlData.subagents : [];
+  if (controls.length || subagents.length) {
+    let host = [...messagesEl.querySelectorAll('.message[data-role="assistant"]')].at(-1);
+    if (!host) {
+      host = document.createElement("article");
+      host.className = "message";
+      host.dataset.role = "assistant";
+      host.innerHTML = '<div class="tool-steps"></div><div class="agent-cards"></div><div class="message-body"></div>';
+      messagesEl.appendChild(host);
+    }
+    if (subagents.length) {
+      let tools = host.querySelector(".tool-steps");
+      if (!tools) { tools = document.createElement("div"); tools.className = "tool-steps"; host.insertBefore(tools, host.querySelector(".message-body")); }
+      renderSubagents(tools, subagents);
+    }
+    if (controls.length) {
+      let cards = host.querySelector(".agent-cards");
+      if (!cards) { cards = document.createElement("div"); cards.className = "agent-cards"; host.insertBefore(cards, host.querySelector(".message-body")); }
+      for (const ctrl of controls) renderControlCard(cards, ctrl);
+    }
+  }
   scrollMessagesToEnd();
 }
 async function selectSession(id) {

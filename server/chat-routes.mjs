@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { SESSION_ID, hermesJson } from "./hermes.mjs";
+import {SESSION_ID, hermesJson, readSessionMessages } from "./hermes.mjs";
 import { fallbackSearch, forkBranch, mutateSession } from "./chat-branch.mjs";
 import { resolveUnknownExecutions, webappConfigured, webappJson, webappRpc } from "./webapp.mjs";
 import { applyPendingTrim } from "./branch-trim.mjs";

@@ -152,7 +152,7 @@
 }
 #session-menu {
   position: fixed;
-  z-index: 58;
+  z-index: 65;
   min-width: 196px;
   padding: 6px;
   border-radius: 14px;

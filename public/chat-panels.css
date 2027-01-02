@@ -1,7 +1,7 @@
 #chat-search-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 55;
+  z-index: 62;
   background: rgba(0, 0, 0, 0.42);
   display: flex;
   align-items: flex-start;
@@ -75,7 +75,7 @@
 #chat-dialog-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 68;
   background: rgba(0, 0, 0, 0.42);
   display: flex;
   align-items: center;
