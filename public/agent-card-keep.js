@@ -71,6 +71,7 @@ function toolsHost(article) {
 }
 
 const keptCards = new Map();
+let rememberedFocus = null;
 function clearSettledCardSnapshots() {
   try {
     for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -118,8 +119,11 @@ function buildSettledCardNode(rec) {
 export function rememberAgentCards(sessionId, root) {
   if (!sessionId || !root) return;
   const list = keptCards.get(sessionId) || [];
+  const focused = document.activeElement?.closest?.(".agent-card-status");
+  const focusedCard = focused && root.contains(focused) ? focused.closest(".agent-card") : null;
+  rememberedFocus = focusedCard?.dataset.promptId ? { sessionId, id: focusedCard.dataset.promptId } : null;
   for (const card of root.querySelectorAll(".agent-card")) {
-    if (card.dataset.state !== "settled") continue;
+    if (card.dataset.state !== "settled" || card.classList.contains("memory-write-card")) continue;
     const id = card.dataset.promptId || "";
     const turn = userTurnOf(card);
     const item = { id, node: card, userTurnIndex: turn.userTurnIndex, userMessageId: turn.userMessageId };
@@ -131,6 +135,15 @@ export function rememberAgentCards(sessionId, root) {
 }
 
 export function restoreAgentCards(sessionId, messagesEl, serverSettled = []) {
+  restoreCardNodes(sessionId, messagesEl, serverSettled);
+  const focus = rememberedFocus;
+  rememberedFocus = null;
+  if (focus && focus.sessionId === sessionId && (!document.activeElement || document.activeElement === document.body)) {
+    messagesEl?.querySelector('.agent-card[data-prompt-id="' + CSS.escape(focus.id) + '"] .agent-card-status')?.focus({ preventScroll: true });
+  }
+}
+
+function restoreCardNodes(sessionId, messagesEl, serverSettled = []) {
   if (!sessionId || !messagesEl) return;
   const list = keptCards.get(sessionId) || [];
   for (const item of list) {
