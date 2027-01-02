@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { listBots, localUser } from "./sidebar.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const defaults = { host: "127.0.0.1", port: 8795, hermesBaseUrl: "http://127.0.0.1:8642", hermesApiKey: "" };
@@ -28,6 +29,7 @@ const contentTypes = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".webmanifest": "application/manifest+json",
+  ".woff2": "font/woff2",
 };
 
 function readJsonFile(file) {
@@ -67,7 +69,7 @@ function send(res, status, type, body) {
     "Content-Length": Buffer.byteLength(body),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; font-src 'self'; script-src 'self'; frame-ancestors 'none'",
   });
   res.end(body);
 }
@@ -153,9 +155,16 @@ export function createNeyoServer(options = {}) {
   const config = loadConfig(options);
   return createServer((req, res) => {
     const url = new URL(req.url || "/", "http://localhost");
-    const work = url.pathname === "/hermes" || url.pathname.startsWith("/hermes/")
-      ? proxy(req, res, config, url.pathname, url.search)
-      : serveStatic(req, res, config, url.pathname);
+    let work;
+    if (url.pathname === "/api/sidebar") {
+      work = Promise.resolve(req.method === "GET"
+        ? sendJson(res, 200, { user: localUser(config), bots: listBots(config) })
+        : sendJson(res, 405, { error: "method_not_allowed" }));
+    } else if (url.pathname === "/hermes" || url.pathname.startsWith("/hermes/")) {
+      work = proxy(req, res, config, url.pathname, url.search);
+    } else {
+      work = serveStatic(req, res, config, url.pathname);
+    }
     work.catch(() => {
       if (!res.headersSent) sendJson(res, 500, { error: "internal_error" });
       else res.end();
