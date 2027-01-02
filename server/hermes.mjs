@@ -84,6 +84,12 @@ export async function hermesStatus(config) {
       message: "Hermes is unavailable. Check that Hermes is running, then retry." };
   }
   const state = versionState(health.data, supportedList);
+  // /v1/health does not require the key, so a rejected key is only visible on an authenticated route.
+  const auth = await hermesJson(config, "GET", "/api/sessions?limit=1", undefined, 8000);
+  if (auth.status === 401 || auth.status === 403) {
+    return { reachable: true, authorized: false, version: state.version, supported: false, supportedVersions: supportedList,
+      message: "Hermes rejected the key configured on the Neyo server." };
+  }
   const caps = await hermesJson(config, "GET", "/v1/capabilities", undefined, 8000);
   const features = caps.status === 200 && caps.data?.features && typeof caps.data.features === "object" ? caps.data.features : {};
   const capabilities = {};

@@ -2,6 +2,7 @@ import { EFFORTS, MODEL_ID, SESSION_ID, TURN_ID, hermesJson, hermesStatus } from
 import { hermesDefaultModel, knownModels, setDefaultModel } from "./defaults.mjs";
 import { handleChatRoutes } from "./chat-routes.mjs";
 import { sessionTurn, startTurn, stopTurn, streamTurn, sweepTurns, turnSummary } from "./turns.mjs";
+import { webappConfigured, webappJson } from "./webapp.mjs";
 
 const MAX_MESSAGE_CHARS = 100000;
 
@@ -56,7 +57,13 @@ export async function handleApi(req, res, config, store, url) {
   if (p === "/api/hermes/status") {
     if (req.method !== "GET") return json(res, 405, { error: "method_not_allowed" }), true;
     if (!query(url, [])) return json(res, 400, { error: "invalid_query" }), true;
-    json(res, 200, await hermesStatus(config));
+    const status = await hermesStatus(config);
+    let webapp = false;
+    if (webappConfigured(config)) {
+      const probe = await webappJson(config, "GET", "/api/sessions?limit=1", undefined, 4000);
+      webapp = probe.status === 200;
+    }
+    json(res, 200, { ...status, webapp });
     return true;
   }
   if (p === "/api/chat") {

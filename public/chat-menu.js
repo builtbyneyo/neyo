@@ -1,3 +1,4 @@
+import { hideMotion, showMotion } from "./motion.js";
 const menuEl = document.querySelector("#session-menu");
 const backdropEl = document.querySelector("#chat-dialog-backdrop");
 const dialogEl = document.querySelector("#chat-dialog");
@@ -9,6 +10,23 @@ const cancelBtn = document.querySelector("#chat-dialog-cancel");
 const confirmBtn = document.querySelector("#chat-dialog-confirm");
 const toastEl = document.querySelector("#toast");
 const srStatusEl = document.querySelector("#sr-status");
+
+
+const MENU_ICONS = {
+  pin: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2.5h5l-.8 4.2 2.3 2v1.3h-8v-1.3l2.3-2-.8-4.2z"/><path d="M8 10v3.8"/></svg>',
+  rename: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.2 3.2l3.6 3.6-7.1 7.1H2.1v-3.6z"/></svg>',
+  unread: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="3.2"/></svg>',
+  branch: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M5 3v6.5A2.5 2.5 0 0 0 7.5 12H12"/><path d="M5 3h0"/><circle cx="5" cy="3" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="5" cy="12.5" r="1.3"/></svg>',
+  save: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M3 2.5h8.2L13.5 5v8.5H3z"/><path d="M5.2 2.5v3.2h5.2V1.5"/><path d="M5 13.5V9h6v4.5"/></svg>',
+  export: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7"/><path d="M5.2 6.8L8 9.6l2.8-2.8"/><path d="M3 12.5h10"/></svg>',
+  archive: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5h11v1.9H2.5z"/><path d="M3.5 6.5v6h9v-6"/><path d="M6.5 9h3"/></svg>',
+  hide: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 8s2.4-4 6-4 6 4 6 4-2.4 4-6 4-6-4-6-4z"/><circle cx="8" cy="8" r="1.6"/><path d="M3 13L13 3"/></svg>',
+  delete: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10"/><path d="M6 4.5V3h4v1.5"/><path d="M4.5 4.5l.6 8.2h5.8l.6-8.2"/></svg>',
+  select: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5 8.2l2 2 4-4.2"/></svg>',
+  empty: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M3 4.5h10"/><path d="M4.5 4.5l.6 8.2h5.8l.6-8.2"/></svg>',
+  regenerate: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M12.5 8A4.5 4.5 0 1 1 11 4.4"/><path d="M12.6 2.8v1.5H10"/></svg>',
+  undo: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M4 6.5h6a3 3 0 1 1 0 6H7"/><path d="M6.2 4.2L3.8 6.5l2.4 2.3"/></svg>',
+};
 
 let toastTimer = 0;
 let activeTrigger = null;
@@ -33,10 +51,9 @@ export function closeSessionMenu(restoreFocus = false) {
   if (!menuEl || menuEl.hidden) return;
   const trigger = activeTrigger;
   activeTrigger = null;
-  menuEl.hidden = true;
-  menuEl.replaceChildren();
   if (trigger) trigger.setAttribute("aria-expanded", "false");
   if (menuCleanup) { menuCleanup(); menuCleanup = null; }
+  hideMotion(menuEl, 40);
   if (restoreFocus && trigger && trigger.isConnected) trigger.focus();
 }
 
@@ -51,7 +68,7 @@ function positionMenu(trigger) {
   menuEl.style.left = left + "px";
 }
 
-export function openSessionMenu({ session, trigger, onAction }) {
+export function openSessionMenu({ session, trigger, onAction, items: customItems }) {
   if (!menuEl) return;
   const wasSame = activeTrigger === trigger && !menuEl.hidden;
   closeSessionMenu(false);
@@ -61,12 +78,12 @@ export function openSessionMenu({ session, trigger, onAction }) {
   trigger.setAttribute("aria-expanded", "true");
   menuEl.replaceChildren();
 
-  const items = [
+  const items = customItems || [
     { id: "pin", label: session.pinned ? "Unpin" : "Pin" },
     { id: "rename", label: "Rename" },
     { id: "unread", label: session.unread ? "Mark as read" : "Mark as unread" },
     { id: "branch", label: "Branch chat" },
-    { id: "save", label: "Save to Hermes" },
+    ...(document.documentElement.dataset.webapp === "on" ? [{ id: "save", label: "Save to Hermes" }] : []),
     { id: "export", label: "Export JSON" },
     { id: "archive", label: session.archived ? "Unarchive" : "Archive" },
     { id: "hide", label: session.hidden ? "Unhide" : "Hide" },
@@ -89,7 +106,10 @@ export function openSessionMenu({ session, trigger, onAction }) {
     btn.setAttribute("role", "menuitem");
     btn.dataset.action = item.id;
     btn.tabIndex = buttons.length === 0 ? 0 : -1;
-    btn.textContent = item.label;
+    btn.innerHTML = MENU_ICONS[item.id] || "";
+    const label = document.createElement("span");
+    label.textContent = item.label;
+    btn.appendChild(label);
     btn.addEventListener("click", (event) => {
       event.stopPropagation();
       const chosen = item.id;
@@ -132,7 +152,7 @@ export function openSessionMenu({ session, trigger, onAction }) {
     if (!menuEl.contains(event.target) && event.target !== trigger) closeSessionMenu(false);
   };
 
-  menuEl.hidden = false;
+  showMotion(menuEl);
   positionMenu(trigger);
   announce("Chat actions menu opened");
   if (buttons[0]) buttons[0].focus();

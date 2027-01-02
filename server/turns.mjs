@@ -1,5 +1,6 @@
 import { DEFAULT_TONE, hermesHeaders, hermesJson, redact } from "./hermes.mjs";
 import { hermesDefaultModel } from "./defaults.mjs";
+import { createStreamRedactor, redactSecrets, redactValue, secretList } from "./redact.mjs";
 import { streamWebappTurn, webappConfigured } from "./webapp.mjs";
 
 const KEEP_MS = 60 * 60 * 1000;
@@ -11,7 +12,7 @@ export function createTurnStore() {
   return { turns: new Map(), bySession: new Map() };
 }
 
-function push(turn, event, data) {
+function pushRaw(turn, event, data) {
   if (turn.events.length >= MAX_EVENTS) return;
   turn.seq += 1;
   const item = { seq: turn.seq, event, data };
@@ -19,8 +20,53 @@ function push(turn, event, data) {
   for (const listener of turn.listeners) listener(item);
 }
 
+function channelOf(event, data) {
+  if (event === "assistant.delta") return "text";
+  if (event === "reasoning.delta") return "reasoning";
+  if (event === "tool.progress" && data?.tool_name === "_thinking") return "reasoning";
+  if (event === "tool.progress" || event === "tool.started" || event === "tool.completed" || event === "tool.failed") return "tool";
+  return "";
+}
+
+function streamField(event, data) {
+  if (event === "assistant.delta") return typeof data.delta === "string" ? "delta" : typeof data.text === "string" ? "text" : "";
+  if (event === "reasoning.delta") return typeof data.text === "string" ? "text" : typeof data.delta === "string" ? "delta" : "";
+  if (event === "tool.progress") return typeof data.delta === "string" ? "delta" : "";
+  if (typeof data?.preview === "string") return "preview";
+  return "";
+}
+
+function flushHeld(turn) {
+  if (!turn.redactor) return;
+  for (const held of turn.redactor.flushAll()) {
+    if (held.channel === "reasoning") pushRaw(turn, "reasoning.delta", { text: held.text });
+    else if (held.channel === "tool") pushRaw(turn, "tool.progress", { delta: held.text });
+    else pushRaw(turn, "assistant.delta", { delta: held.text });
+  }
+}
+
+function push(turn, event, data) {
+  const secrets = turn.secrets || [];
+  let payload = data && typeof data === "object" ? { ...data } : data;
+  const channel = payload && typeof payload === "object" ? channelOf(event, payload) : "";
+  const field = channel ? streamField(event, payload) : "";
+  if (field && turn.redactor) {
+    const emitted = turn.redactor.push(channel, payload[field]);
+    payload[field] = emitted;
+    for (const key of ["delta", "text", "content", "preview", "result"]) {
+      if (key !== field && typeof payload[key] === "string") payload[key] = emitted;
+    }
+    payload = redactValue(secrets, payload);
+    if (emitted === "") return;
+    return pushRaw(turn, event, payload);
+  }
+  if (event.startsWith("run.") && event !== "run.started") flushHeld(turn);
+  pushRaw(turn, event, redactValue(secrets, payload));
+}
+
 function finish(turn, status) {
   if (turn.done) return;
+  flushHeld(turn);
   turn.done = true;
   turn.status = status;
   turn.endedAt = Date.now();
@@ -31,7 +77,8 @@ function finish(turn, status) {
 export function turnSummary(turn) {
   return {
     turnId: turn.id, sessionId: turn.sessionId, runId: turn.runId, status: turn.status,
-    seq: turn.seq, message: turn.message, model: turn.model || null, error: turn.error || null,
+    seq: turn.seq, message: redactSecrets(turn.secrets || [], turn.message), model: turn.model || null,
+    error: turn.error ? redactSecrets(turn.secrets || [], turn.error) : null,
   };
 }
 
@@ -64,24 +111,6 @@ async function lockModel(config, sessionId, model) {
   await hermesJson(config, "POST", "/api/sessions/" + encodeURIComponent(sessionId) + "/model", { model });
 }
 
-async function runWebappTurn(config, turn) {
-  const res = await streamWebappTurn(config, {
-    sessionId: turn.sessionId,
-    message: turn.message,
-    signal: turn.controller.signal,
-    onEvent: (event, data) => push(turn, event, data),
-  });
-  if (res.fallback) return false;
-  if (turn.stopped || res.aborted) return finish(turn, "cancelled"), true;
-  if (res.ok) {
-    push(turn, "run.completed", { response: res.response || "", reasoning: res.reasoning || "", usage: res.usage || null });
-    return finish(turn, "completed"), true;
-  }
-  turn.error = res.error || "Hermes restarted or disconnected during the reply.";
-  push(turn, "neyo.error", { message: turn.error, stored: null });
-  return finish(turn, "interrupted"), true;
-}
-
 async function runTurn(config, store, turn, input) {
   try {
     if (!turn.sessionId) {
@@ -101,11 +130,31 @@ async function runTurn(config, store, turn, input) {
       const fallback = store.defaults?.read() || await hermesDefaultModel(config);
       if (fallback) { input.model = fallback; turn.model = fallback; }
     }
-    if (webappConfigured(config) && turn.sessionId.startsWith("local-")) {
-      const handled = await runWebappTurn(config, turn);
-      if (handled) return;
-    }
     await lockModel(config, turn.sessionId, input.model);
+    if (String(turn.sessionId || "").startsWith("local-")) {
+      if (!webappConfigured(config)) {
+        turn.error = "This chat needs the Hermes web app to continue.";
+        push(turn, "neyo.error", { message: turn.error, stored: false });
+        return finish(turn, "failed");
+      }
+      const result = await streamWebappTurn(config, {
+        sessionId: turn.sessionId,
+        message: turn.message,
+        tone: DEFAULT_TONE,
+        model: input.model,
+        reasoningEffort: input.reasoningEffort,
+        signal: turn.controller.signal,
+        onEvent: (event, data) => push(turn, event, data),
+      });
+      if (turn.stopped || result.aborted) return finish(turn, "cancelled");
+      if (!result.ok) {
+        turn.error = result.error || "Hermes could not continue this chat.";
+        push(turn, "neyo.error", { message: turn.error, stored: false });
+        return finish(turn, "failed");
+      }
+      if (result.reasoning) push(turn, "reasoning.delta", { text: result.reasoning });
+      return finish(turn, "completed");
+    }
     const body = { message: turn.message, system_message: DEFAULT_TONE };
     if (input.model) body.model = input.model;
     if (input.reasoningEffort) body.model_options = { reasoning: input.reasoningEffort === "none" ? { enabled: false } : { enabled: true, effort: input.reasoningEffort } };
@@ -154,6 +203,35 @@ async function runTurn(config, store, turn, input) {
 }
 
 export async function startTurn(config, store, input) {
+  if (!store.starting) store.starting = new Map();
+  if (store.starting.has(input.turnId)) await store.starting.get(input.turnId);
+  const existingNow = store.turns.get(input.turnId);
+  if (existingNow) {
+    if (existingNow.message !== input.message || (input.sessionId && existingNow.sessionId && input.sessionId !== existingNow.sessionId)) {
+      return { status: 409, body: { error: "turn_conflict" } };
+    }
+    return { status: 200, turn: existingNow, duplicate: true };
+  }
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  store.starting.set(input.turnId, gate);
+  try {
+    return await startTurnReserved(config, store, input);
+  } finally {
+    store.starting.delete(input.turnId);
+    release();
+  }
+}
+
+async function startTurnReserved(config, store, input) {
+  try {
+  return await startTurnBody(config, store, input);
+  } finally {
+    if (input.releaseSession) input.releaseSession();
+  }
+}
+
+async function startTurnBody(config, store, input) {
   const existing = store.turns.get(input.turnId);
   if (existing) {
     if (existing.message !== input.message || (input.sessionId && existing.sessionId && input.sessionId !== existing.sessionId)) {
@@ -162,9 +240,18 @@ export async function startTurn(config, store, input) {
     return { status: 200, turn: existing, duplicate: true };
   }
   if (input.sessionId) {
+    if (!store.sessionStarting) store.sessionStarting = new Map();
+    if (store.sessionStarting.has(input.sessionId)) await store.sessionStarting.get(input.sessionId);
     const activeId = store.bySession.get(input.sessionId);
     const active = activeId && store.turns.get(activeId);
     if (active && !active.done) return { status: 409, body: { error: "session_busy", turnId: active.id } };
+    let releaseSession = () => {};
+    const sessionGate = new Promise((resolve) => { releaseSession = resolve; });
+    store.sessionStarting.set(input.sessionId, sessionGate);
+    input.releaseSession = () => {
+      if (store.sessionStarting.get(input.sessionId) === sessionGate) store.sessionStarting.delete(input.sessionId);
+      releaseSession();
+    };
     const session = await hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(input.sessionId));
     if (session.status === 404) return { status: 404, body: { error: "session_not_found" } };
     if (session.status !== 200) return { status: session.status === 401 ? 502 : session.status, body: { error: session.status === 401 ? "hermes_unauthorized" : "hermes_unavailable" } };
@@ -174,9 +261,12 @@ export async function startTurn(config, store, input) {
     id: input.turnId, sessionId: input.sessionId || null, message: input.message, model: input.model || "",
     runId: null, controller: new AbortController(), status: "running", seq: 0, events: [], listeners: new Set(), done: false, stopped: false,
     createdAt: Date.now(), endedAt: 0, error: null,
+    secrets: secretList(config),
   };
+  turn.redactor = createStreamRedactor(turn.secrets);
   store.turns.set(turn.id, turn);
   if (turn.sessionId) store.bySession.set(turn.sessionId, turn.id);
+  if (input.releaseSession) input.releaseSession();
   runTurn(config, store, turn, input);
   return { status: 202, turn, duplicate: false };
 }

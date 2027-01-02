@@ -81,7 +81,7 @@ export async function webappRpc(config, method, params = {}, timeoutMs = 15000) 
   });
 }
 
-export async function streamWebappTurn(config, { sessionId, message, onEvent, signal }) {
+export async function streamWebappTurn(config, { sessionId, message, tone, model, reasoningEffort, onEvent, signal }) {
   const token = readWebappToken(config);
   if (!config.hermesWebappUrl || !token || typeof WebSocket !== "function") {
     return { ok: false, fallback: true, error: "webapp_unavailable" };
@@ -120,7 +120,15 @@ export async function streamWebappTurn(config, { sessionId, message, onEvent, si
       try {
         const res = await rpc("session.resume", { session_id: sessionId });
         if (res.error) return finish({ ok: false, fallback: true, error: res.error.message || "resume_failed" });
-        const sub = await rpc("prompt.submit", { session_id: sessionId, submission_id: randomUUID(), text: message });
+        const submit = { session_id: sessionId, submission_id: randomUUID(), text: message };
+        if (tone) submit.api_text = message + "\n\n" + tone;
+        if (model || reasoningEffort) {
+          submit.model_override = {};
+          if (model) submit.model_override.model = model;
+          if (reasoningEffort) submit.model_override.reasoning = reasoningEffort;
+          if (!submit.model_override.model) delete submit.model_override;
+        }
+        const sub = await rpc("prompt.submit", submit);
         if (sub.error) return finish({ ok: false, error: sub.error.message || "submit_failed" });
         onEvent("turn.started", { session_id: sessionId, live_reasoning: true });
       } catch {

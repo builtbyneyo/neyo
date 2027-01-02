@@ -1,17 +1,21 @@
-import { closeSessionMenu, openConfirmDialog, openRenameDialog, openSessionMenu, showToast } from "./chat-menu.js";
+import { closeSessionMenu, openConfirmDialog, openSessionMenu, showToast } from "./chat-menu.js";
 import { downloadExport } from "./chat-actions.js";
 import { chatsAreExpanded, collapsedChatCount, updateChatsToggle } from "./sidebar.js";
+import { beginInlineRename } from "./chat-rename.js";
 const MORE_SVG = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="12.5" cy="8" r="1.25"/></svg>';
 const PIN_SVG = '<svg class="session-pin-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2.5h5l-.8 4.2 2.3 2v1.3h-8v-1.3l2.3-2-.8-4.2z"/><path d="M8 10v3.8"/></svg>';
 export function createChatList(opts) {
   const { sessionsEl, fetchJson, onSelect, onDeletedActive, getActiveId } = opts;
-  const searchWrap = document.querySelector("#chat-search-wrap");
+  const searchBackdrop = document.querySelector("#chat-search-backdrop");
+  const searchResultsEl = document.querySelector("#chat-search-results");
+  const searchClose = document.querySelector("#chat-search-close");
+  const chatsMore = document.querySelector("#chats-more");
   const searchInput = document.querySelector("#chat-search");
   const searchClear = document.querySelector("#chat-search-clear");
   const searchEmpty = document.querySelector("#chat-search-empty");
   const filterTabs = [...document.querySelectorAll("#chats-filter .filter-tab")];
-  const selectBtn = document.querySelector("#chats-select-btn");
-  const emptyBtn = document.querySelector("#chats-empty-btn");
+  const selectBtn = null;
+  const emptyBtn = null;
   const bulkBar = document.querySelector("#bulk-bar");
   const bulkCount = document.querySelector("#bulk-count");
   const bulkDeleteBtn = document.querySelector("#bulk-delete-btn");
@@ -26,7 +30,13 @@ export function createChatList(opts) {
   let emptyCount = 0;
   let searchTimer = 0;
   function filtered() {
-    if (searchResults !== null) return searchResults;
+    if (searchResults !== null) {
+      return searchResults.filter((s) => {
+        if (filter === "archived") return Boolean(s.archived) && !s.hidden;
+        if (filter === "hidden") return Boolean(s.hidden);
+        return !s.archived && !s.hidden;
+      });
+    }
     const list = allSessions.filter((s) => {
       if (filter === "archived") return Boolean(s.archived) && !s.hidden;
       if (filter === "hidden") return Boolean(s.hidden);
@@ -47,14 +57,15 @@ export function createChatList(opts) {
     render();
   }
   async function refreshEmptyCount() {
-    if (!emptyBtn) return;
     try {
       const data = await fetchJson("/api/chat/sessions/empty/count");
       emptyCount = Number(data?.count || 0);
-      emptyBtn.hidden = emptyCount <= 0;
-      emptyBtn.textContent = "Clean empty (" + emptyCount + ")";
+      if (emptyBtn) {
+        emptyBtn.hidden = emptyCount <= 0;
+        emptyBtn.textContent = "Clean empty (" + emptyCount + ")";
+      }
     } catch {
-      emptyBtn.hidden = true;
+      if (emptyBtn) emptyBtn.hidden = true;
     }
   }
   async function mutateSession(id, changes, okMsg) {
@@ -79,9 +90,8 @@ export function createChatList(opts) {
     if (action === "archive") return mutateSession(id, { archived: !session.archived }, session.archived ? "Chat unarchived" : "Chat archived");
     if (action === "hide") return mutateSession(id, { hidden: !session.hidden }, session.hidden ? "Chat unhidden" : "Chat hidden");
     if (action === "rename") {
-      const next = await openRenameDialog({ currentTitle: session.label, trigger });
-      if (!next || next === session.label) return;
-      return mutateSession(id, { title: next }, "Chat renamed");
+      beginInlineRename(sessionsEl, session, trigger, mutateSession);
+      return;
     }
     if (action === "branch") {
       try {
@@ -130,6 +140,7 @@ export function createChatList(opts) {
   function render() {
     if (!sessionsEl) return;
     sessionsEl.replaceChildren();
+    if (searchResultsEl) searchResultsEl.replaceChildren();
     const list = filtered();
     if (searchEmpty) {
       const searching = searchResults !== null;
@@ -207,7 +218,8 @@ export function createChatList(opts) {
         openSessionMenu({ session, trigger: more, onAction: handleMenuAction });
       });
       row.append(btn, more);
-      sessionsEl.appendChild(row);
+      if (searchBackdrop && !searchBackdrop.hidden && searchResultsEl) searchResultsEl.appendChild(row);
+      else sessionsEl.appendChild(row);
     }
     updateChatsToggle(searchResults !== null ? 0 : list.length);
   }
@@ -273,11 +285,17 @@ export function createChatList(opts) {
       showToast("Search failed: " + err.message);
     }
   }
+  function closeSearch() {
+    if (searchBackdrop) searchBackdrop.hidden = true;
+    if (searchInput) searchInput.value = "";
+    searchResults = null;
+    filter = "active";
+    filterTabs.forEach((t) => t.setAttribute("aria-selected", t.dataset.filter === "active" ? "true" : "false"));
+    render();
+  }
   function openSearch() {
-    const appEl = document.querySelector("#app");
-    if (appEl && window.innerWidth <= 768) appEl.dataset.drawer = "open";
-    else if (appEl) appEl.dataset.sidebar = "open";
-    if (searchWrap) searchWrap.hidden = false;
+    if (searchBackdrop) searchBackdrop.hidden = false;
+    render();
     if (searchInput) searchInput.focus();
   }
   if (sidebarSearchBtn) sidebarSearchBtn.addEventListener("click", openSearch);
@@ -289,19 +307,13 @@ export function createChatList(opts) {
     });
     searchInput.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        searchInput.value = "";
-        runSearch("");
-        if (searchWrap) searchWrap.hidden = true;
+        closeSearch();
         sidebarSearchBtn?.focus();
       }
     });
   }
-  if (searchClear) {
-    searchClear.addEventListener("click", () => {
-      if (searchInput) { searchInput.value = ""; searchInput.focus(); }
-      runSearch("");
-    });
-  }
+  if (searchClose) searchClose.addEventListener("click", () => closeSearch());
+  if (searchBackdrop) searchBackdrop.addEventListener("click", (e) => { if (e.target === searchBackdrop) closeSearch(); });
   filterTabs.forEach((tab) => {
     tab.addEventListener("click", () => {
       filter = tab.dataset.filter || "active";
@@ -310,7 +322,7 @@ export function createChatList(opts) {
       render();
     });
   });
-  if (selectBtn) selectBtn.addEventListener("click", () => setSelectMode(!selectMode));
+  if (chatsMore) chatsMore.addEventListener("click", (e) => { e.stopPropagation(); openChatsMenu(); });
   if (bulkCancelBtn) bulkCancelBtn.addEventListener("click", () => setSelectMode(false));
   if (bulkDeleteBtn) {
     bulkDeleteBtn.addEventListener("click", async () => {
@@ -339,14 +351,13 @@ export function createChatList(opts) {
       }
     });
   }
-  if (emptyBtn) {
-    emptyBtn.addEventListener("click", async () => {
+  async function deleteEmptyChats() {
       const ok = await openConfirmDialog({
         title: "Delete " + emptyCount + " empty chat" + (emptyCount === 1 ? "" : "s") + "?",
         description: "Only chats with no messages will be removed.",
         confirmLabel: "Delete empty chats",
         danger: true,
-        trigger: emptyBtn,
+        trigger: chatsMore,
       });
       if (!ok) return;
       try {
@@ -356,6 +367,21 @@ export function createChatList(opts) {
       } catch (err) {
         showToast("Could not delete empty chats: " + err.message);
       }
+  }
+
+  function openChatsMenu() {
+    if (!chatsMore) return;
+    openSessionMenu({
+      session: { id: "", label: "Chats" },
+      trigger: chatsMore,
+      items: [
+        { id: "select", label: "Select chats" },
+        { id: "empty", label: "Delete empty chats" },
+      ],
+      onAction: async (action) => {
+        if (action === "select") setSelectMode(true);
+        if (action === "empty") await deleteEmptyChats();
+      },
     });
   }
   return {

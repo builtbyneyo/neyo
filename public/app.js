@@ -160,6 +160,15 @@ function setStreaming(on) {
   if (chatEl) chatEl.dataset.streaming = on ? "true" : "false";
   if (stopBtn) stopBtn.hidden = !on;
 }
+function applyCapabilities(status) {
+  const caps = status?.capabilities || {};
+  const root = document.documentElement;
+  root.dataset.capStop = caps.run_stop === false ? "off" : "on";
+  root.dataset.capModel = caps.session_model_lock === false ? "off" : "on";
+  root.dataset.capTools = caps.tool_progress_events === false ? "off" : "on";
+  root.dataset.webapp = status?.webapp ? "on" : "off";
+  if (modelPill && caps.session_model_lock === false) modelPill.hidden = true;
+}
 function showBanner(text) {
   if (!bannerEl) return;
   bannerEl.textContent = text || "";
@@ -181,6 +190,7 @@ async function loadHealth() {
     else setConnected(status.supported, "Connected to Hermes" + (status.version ? " " + status.version : ""));
     if (!status.reachable || !status.authorized || !status.supported) showBanner(status.message);
     else showBanner("");
+    applyCapabilities(status);
   } catch {
     hermesState = { reachable: false, supported: false };
     setConnected(false, "Hermes unavailable");

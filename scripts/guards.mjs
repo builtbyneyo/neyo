@@ -243,6 +243,31 @@ try {
   console.log('FAIL git ls-files');
   process.exit(1);
 }
+
+function mergedSelectorIssues(cssText) {
+  const issues = [];
+  const text = cssText.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rule = /([^{}]+)\{([^{}]*)\}/g;
+  let match;
+  while ((match = rule.exec(text))) {
+    const selector = match[1].trim();
+    const body = match[2];
+    if (!selector || selector.startsWith("@")) continue;
+    const parts = selector.split(",").map((part) => part.trim()).filter(Boolean);
+    if (parts.some((part) => /[{};]/.test(part) || part.length === 0)) issues.push("malformed selector list: " + selector.slice(0, 80));
+    const hasState = parts.some((part) => /:(hover|focus|focus-visible|active)\b/.test(part));
+    const hasBase = parts.some((part) => !/:(hover|focus|focus-visible|active|disabled)\b/.test(part) && !/\[aria-expanded/.test(part));
+    const layout = /(^|;)\s*(width|height|margin|padding|display|border-radius|box-shadow|flex-shrink)\s*:/.test(body);
+    if (hasState && hasBase && layout) issues.push("merged selector list: " + selector.slice(0, 120));
+  }
+  const lines = cssText.split("\n");
+  for (const line of lines) {
+    const opens = (line.match(/\{/g) || []).length;
+    if (opens > 1) issues.push("multiple rules on one line: " + line.trim().slice(0, 100));
+  }
+  return issues;
+}
+
 const errors = [];
 const stylesheets = [];
 for (const file of files) {
@@ -260,13 +285,14 @@ for (const file of files) {
     if (SOURCE_EXTS.has(ext) && SELF.has(file) === false && sourcePatchToken(text, ext)) errors.push(`patch-era identifier "${sourcePatchToken(text, ext)}" in ${file}`);
   }
 }
-const allowedStyles = new Set(["public/app.css", "public/motion.css"]);
-if (stylesheets.some((file) => !allowedStyles.has(file)) || stylesheets.length > 2) errors.push("unexpected stylesheets: " + stylesheets.join(", "));
+const allowedStyles = new Set(["public/app.css", "public/motion.css", "public/chats.css", "public/chat-panels.css"]);
+if (stylesheets.some((file) => !allowedStyles.has(file)) || stylesheets.length > 4) errors.push("unexpected stylesheets: " + stylesheets.join(", "));
 for (const file of stylesheets) {
   try {
     const cssText = fs.readFileSync(file, 'utf8');
     for (const issue of cssIssues(cssText)) errors.push(`${file}: ${issue}`);
     for (const issue of cascadeOverrideIssues(cssText)) errors.push(`${file}: ${issue}`);
+    for (const issue of mergedSelectorIssues(cssText)) errors.push(`${file}: ${issue}`);
   } catch {}
 }
 if (errors.length) {

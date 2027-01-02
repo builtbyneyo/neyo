@@ -157,6 +157,7 @@ test("chunk 1 design regressions + chunk 2 UI, a11y (P4-A01), XSS (P4-S09), canc
       menu.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
       const second = document.activeElement?.dataset?.action;
       menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await new Promise((r) => setTimeout(r, 80));
       const closed = menu.hidden && trigger.getAttribute("aria-expanded") === "false" && document.activeElement === trigger;
       return { open, first, second, closed };
     })()`);
@@ -202,7 +203,7 @@ test("chunk 1 design regressions + chunk 2 UI, a11y (P4-A01), XSS (P4-S09), canc
       inp.value = "needle_token";
       inp.dispatchEvent(new Event("input", { bubbles: true }));
       await new Promise((r) => setTimeout(r, 320));
-      const hits = document.querySelectorAll("#sessions .session-row").length;
+      const hits = document.querySelectorAll("#chat-search-results .session-row").length;
       inp.value = "zzz_no_match_zzz";
       inp.dispatchEvent(new Event("input", { bubbles: true }));
       await new Promise((r) => setTimeout(r, 320));

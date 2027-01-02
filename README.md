@@ -32,6 +32,16 @@ Environment variables override the file: `NEYO_HOST`, `NEYO_PORT`, `HERMES_BASE_
 
 The key stays on the Neyo server. The browser calls Neyo under `/hermes/`, and the server adds the key when it forwards an allowlisted request to Hermes. Any other Hermes route is refused.
 
+## Hermes web app (dashboard)
+
+Some chat actions use the Hermes web app that the gateway can serve on loopback (Hermes 1.1.2 calls this the webapp). Neyo reaches it only from the server, using the loopback session token in the Hermes home. The browser never receives that token.
+
+- Live reasoning uses the web app WebSocket when it is available.
+- **Save to Hermes** needs that web app. If the web app is not running, Neyo hides **Save to Hermes** instead of leaving a dead menu item.
+- Search, export, branch, and deletion still work through the Hermes API server when the web app is off.
+
+Set `hermesWebappUrl` (or `HERMES_WEBAPP_URL`) and `hermesHome` (or `HERMES_HOME`) when the web app is enabled. If those are unset, Neyo treats the web app as unavailable.
+
 ## Run
 
 ```sh

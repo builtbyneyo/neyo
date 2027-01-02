@@ -7,6 +7,7 @@ import { listBots, localUser } from "./sidebar.mjs";
 import { handleApi } from "./routes.mjs";
 import { createTurnStore } from "./turns.mjs";
 import { createDefaults } from "./defaults.mjs";
+import { redactSecrets, secretList } from "./redact.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const defaults = { host: "127.0.0.1", port: 8795, hermesBaseUrl: "http://127.0.0.1:8642", hermesApiKey: "", hermesWebappUrl: "", hermesHome: "", hermesWebappToken: "" };
@@ -134,7 +135,7 @@ async function proxy(req, res, config, rawPath, search) {
     const timedOut = error.name === "TimeoutError" || error.name === "AbortError";
     return sendJson(res, timedOut ? 504 : 502, { error: timedOut ? "timeout" : "hermes_unreachable" });
   }
-  if (config.hermesApiKey) text = text.split(config.hermesApiKey).join("[redacted]");
+  text = redactSecrets(secretList(config), text);
   send(res, status, type, text);
 }
 
@@ -163,6 +164,7 @@ async function serveStatic(req, res, config, rawPath) {
 
 export function createNeyoServer(options = {}) {
   const config = loadConfig(options);
+  config.dataDir = options.dataDir || path.join(rootDir, "data");
   const turns = createTurnStore();
   turns.defaults = createDefaults(options.dataDir || path.join(rootDir, "data"));
   return createServer((req, res) => {

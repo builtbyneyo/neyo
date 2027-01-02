@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createNeyoServer } from "../server/index.mjs";
+import { attachMutationSocket } from "./mock-mutation-socket.mjs";
 
 function listen(server) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)));
@@ -113,8 +114,12 @@ function startMockHermes() {
       modelSetCalls.push(body);
       return send(200, { ok: true, model: body.model });
     }
+    if (req.method === "GET" && url.pathname === "/api/sessions") {
+      return send(200, { sessions: [...sessions.values()] });
+    }
     send(404, { error: "not_found" });
   });
+  attachMutationSocket(webapp, sessions, messages);
 
   return {
     api, webapp, sessions, messages, modelSetCalls,

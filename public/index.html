@@ -7,6 +7,8 @@
 <meta name="description" content="Neyo — a self-hosted front end for Hermes Agent">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/chats.css">
+<link rel="stylesheet" href="/chat-panels.css">
 <link rel="stylesheet" href="/motion.css">
 <script type="module" src="/app.js"></script>
 </head>
@@ -25,10 +27,6 @@
       <span class="new-chat-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></span>
       <span>New chat</span>
     </button>
-    <div id="chat-search-wrap" hidden>
-      <input id="chat-search" type="search" placeholder="Search chats..." aria-label="Search chats" autocomplete="off">
-      <button id="chat-search-clear" type="button" aria-label="Clear search" hidden>&times;</button>
-    </div>
     <div class="sidebar-body">
       <section id="bots-section" hidden>
         <h2 class="section-heading">Bots</h2>
@@ -38,22 +36,15 @@
       <section id="chats-section">
         <div class="chats-head">
           <h2 class="section-heading">Chats</h2>
-          <div class="chats-tools">
-            <button id="chats-select-btn" class="chats-tool-btn" type="button" aria-pressed="false" aria-label="Select chats">Select</button>
-            <button id="chats-empty-btn" class="chats-tool-btn" type="button" hidden aria-label="Delete empty chats">Clean empty</button>
-          </div>
-        </div>
-        <div id="chats-filter" role="tablist" aria-label="Chat filter">
-          <button class="filter-tab" type="button" role="tab" data-filter="active" aria-selected="true">Active</button>
-          <button class="filter-tab" type="button" role="tab" data-filter="archived" aria-selected="false">Archived</button>
-          <button class="filter-tab" type="button" role="tab" data-filter="hidden" aria-selected="false">Hidden</button>
+          <button id="chats-more" type="button" aria-label="Chat list actions" aria-haspopup="menu" aria-expanded="false">
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="12.5" cy="8" r="1.25"/></svg>
+          </button>
         </div>
         <div id="bulk-bar" hidden>
           <span id="bulk-count">0 selected</span>
           <button id="bulk-delete-btn" class="danger-btn" type="button">Delete</button>
           <button id="bulk-cancel-btn" type="button">Cancel</button>
         </div>
-        <p id="chat-search-empty" class="sidebar-empty" hidden>No chats found.</p>
         <div id="sessions" class="session-list"></div>
         <button id="chats-toggle" class="show-more" type="button" hidden>Show more</button>
       </section>
@@ -161,6 +152,21 @@
       </ul>
     </section>
   </main>
+</div>
+<div id="chat-search-backdrop" hidden>
+  <div id="chat-search-dialog" role="dialog" aria-modal="true" aria-label="Search chats">
+    <div class="chat-search-top">
+      <input id="chat-search" type="search" placeholder="Search chats..." aria-label="Search chats" autocomplete="off">
+      <button id="chat-search-close" type="button" aria-label="Close search">&times;</button>
+    </div>
+    <div id="chats-filter" role="tablist" aria-label="Chat filter">
+      <button class="filter-tab" type="button" role="tab" data-filter="active" aria-selected="true">All</button>
+      <button class="filter-tab" type="button" role="tab" data-filter="archived" aria-selected="false">Archived</button>
+      <button class="filter-tab" type="button" role="tab" data-filter="hidden" aria-selected="false">Hidden</button>
+    </div>
+    <div id="chat-search-results" class="session-list"></div>
+    <p id="chat-search-empty" class="sidebar-empty" hidden>No chats found.</p>
+  </div>
 </div>
 <div id="session-menu" role="menu" aria-label="Chat actions" hidden></div>
 <div id="chat-dialog-backdrop" hidden>
