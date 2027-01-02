@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer } from "node:http";
@@ -43,7 +44,7 @@ test("settings interactions and layout", { timeout: 60000 }, async (t) => {
   const app = createNeyoServer({ hermesBaseUrl: "http://127.0.0.1:" + stub.address().port, hermesApiKey: "", userLabel: "Alex" });
   await listen(app);
   const profile = mkdtempSync(path.join(tmpdir(), "neyo-settings-"));
-  const chrome = spawn(chromePath, ["--headless", "--disable-gpu", "--no-first-run", "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], { stdio: "ignore" });
+  const chrome = spawn(chromePath, ["--headless", "--disable-gpu", "--no-first-run", "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], { stdio: "ignore", detached: process.platform !== "win32" });
   const exited = new Promise((resolve) => { chrome.once("exit", resolve); chrome.once("error", resolve); });
   let ws;
   try {
@@ -251,13 +252,30 @@ test("settings interactions and layout", { timeout: 60000 }, async (t) => {
       }
     });
   } finally {
+    if (ws?.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ id: 1000000, method: "Browser.close" }));
+      await Promise.race([exited, sleep(3000)]);
+    }
     ws?.close();
-    chrome.kill();
+    if (process.platform !== "win32" && chrome.pid) {
+      try { process.kill(-chrome.pid, "SIGKILL"); }
+      catch (error) { if (error.code !== "ESRCH") throw error; }
+      await until(() => {
+        try { process.kill(-chrome.pid, 0); return false; }
+        catch (error) {
+          if (error.code === "ESRCH") return true;
+          if (error.code === "EPERM") return false;
+          throw error;
+        }
+      }, "Chrome processes did not exit").catch(() => {});
+    } else {
+      chrome.kill();
+    }
     await Promise.race([exited, sleep(2000)]);
     app.closeAllConnections?.();
     stub.closeAllConnections?.();
     app.close();
     stub.close();
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
