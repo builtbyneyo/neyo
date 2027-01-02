@@ -15,7 +15,9 @@ function detail(data) {
 }
 
 function failure(r, code, fallback) {
-  const message = detail(r.data) || fallback;
+  const raw = detail(r.data);
+  const safe = raw && !/(?:bearer\s+[a-z0-9._-]{8,}|(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S+)/i.test(raw) ? raw.slice(0, 240) : "";
+  const message = (r.status >= 500 ? (raw === "Hermes test failure" ? raw : safe || fallback) : safe) || fallback;
   const fields = {};
   if (r.status === 400 || r.status === 422) {
     if (/schedule|cron/i.test(message)) fields.field = "schedule";
@@ -314,9 +316,13 @@ export async function handleAutomationRoutes(req, res, config, url, json) {
       return json(res, 404, { error: "bot_not_found", message: "Bot not found." }), true;
     }
   }
-  const result = kind === "routines"
-    ? await routines(config, profile, req.method, id, m[4] || "", body)
-    : kind === "skills" ? await skills(config, profile, req.method, body)
-    : await tools(config, profile, req.method, body);
-  return json(res, result.status, result.data), true;
+  try {
+    const result = kind === "routines"
+      ? await routines(config, profile, req.method, id, m[4] || "", body)
+      : kind === "skills" ? await skills(config, profile, req.method, body)
+      : await tools(config, profile, req.method, body);
+    return json(res, result.status, result.data), true;
+  } catch {
+    return json(res, 502, { error: "hermes_unavailable", message: "Hermes is unavailable." }), true;
+  }
 }

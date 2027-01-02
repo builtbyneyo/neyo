@@ -29,7 +29,7 @@
 textarea.routine-input { min-height: 120px; resize: vertical; }
 .routine-input[aria-invalid="true"] { border-color: var(--danger); }
 .routine-field-error { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--danger); font-size: 12px; line-height: 16px; }
-.routine-form-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.routine-form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .routine-form-actions .automation-button { height: 36px; padding: 0 16px; font-size: 14px; }
 .routine-form-actions .automation-primary { background: var(--text); color: var(--bg); }
 

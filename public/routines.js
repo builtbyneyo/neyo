@@ -1,7 +1,8 @@
 import { closeSessionMenu, openConfirmDialog, openSessionMenu, showToast } from "./chat-menu.js";
 import { button, content, rememberBotSettingsOpening, showDetail } from "./memory-settings.js";
 
-export const bot = () => document.documentElement.dataset.bot || "default";
+import { currentBot } from "./bot-scope.js";
+export const bot = currentBot;
 export const isPhone = () => window.innerWidth <= 700;
 
 export function el(tag, className = "", text = "") {

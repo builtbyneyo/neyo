@@ -3,7 +3,7 @@ import { button, content, openSettings } from "./memory-settings.js";
 import { hideMotion, isMotionOpen, showMotion } from "./motion.js";
 import { registerOverlay } from "./overlay-stack.js";
 import { bot, el, isPhone, openRoutines } from "./routines.js";
-import { controller, enabledState, matches, openSkillsTools, renderList, switchControl, toggle } from "./automation-controls.js";
+import { controller, enabledState, isPending, matches, openSkillsTools, renderList, switchControl, toggle } from "./automation-controls.js";
 export { openSkillsTools } from "./automation-controls.js";
 
 const sections = [
@@ -81,7 +81,7 @@ export function initSkillsTools() {
     slash.style.width = Math.round(width) + "px";
     slash.style.left = Math.round(Math.max(0, Math.min(r.left, window.innerWidth - width))) + "px";
     slash.style.bottom = Math.round(window.innerHeight - r.top + 6) + "px";
-    slash.style.maxHeight = Math.max(80, Math.min(280, Math.round(r.top - 14))) + "px";
+    slash.style.maxHeight = Math.max(40, Math.min(280, Math.round(r.top - 14))) + "px";
   }
   function markActive() {
     slashRows.forEach((row, i) => {
@@ -110,16 +110,22 @@ export function initSkillsTools() {
       row.setAttribute("aria-checked", String(enabledState(slashProfile, "skills", skill)));
       row.dataset.item = skill.name;
       if (!skill.toggleable) row.disabled = true;
+      if (isPending(slashProfile, "skills", skill)) row.setAttribute("aria-disabled", "true");
       row.append(el("span", "slash-skill-name", skill.name), switchControl(slashProfile, "skills", skill, true));
       row.addEventListener("pointerdown", (e) => e.preventDefault());
       row.addEventListener("mousedown", (e) => e.preventDefault());
-      row.addEventListener("click", () => {
+      row.addEventListener("click", (e) => {
+        e.stopPropagation();
         active = i;
         toggle(slashProfile, "skills", skill);
         input.focus({ preventScroll: true });
       });
       return row;
     });
+    if (slashRows[active]?.disabled) {
+      const first = slashRows.findIndex((r) => !r.disabled);
+      if (first >= 0) active = first;
+    }
     slash.replaceChildren(...slashRows);
     positionSlash();
     if (!isMotionOpen(slash)) showMotion(slash);
@@ -181,7 +187,7 @@ export function initSkillsTools() {
     }, true);
   }
   document.addEventListener("click", (e) => {
-    if (isMotionOpen(slash) && !slash.contains(e.target) && e.target !== input) closeSlash();
+    if (isMotionOpen(slash) && !e.composedPath().includes(slash) && !slash.contains(e.target) && e.target !== input) closeSlash();
   });
   // Clear dismissed state when the composer sends and clears the draft programmatically.
   composer?.addEventListener("submit", () => setTimeout(() => updateSlash(), 0));
@@ -198,10 +204,10 @@ export function initSkillsTools() {
   function closeTools(returnFocus = false) {
     toolsCtl?.dispose();
     toolsCtl = null;
-    if (!sub.hidden) hideMotion(sub, isPhone() ? 100 : 40);
-    attach?.classList.remove("tools-open");
+    if (isMotionOpen(sub)) hideMotion(sub, isPhone() ? 100 : 40);
+    if (attach?.classList.contains("tools-open")) attach.classList.remove("tools-open");
     toolsButton.setAttribute("aria-expanded", "false");
-    if (returnFocus) toolsButton.focus();
+    if (returnFocus && toolsButton.isConnected) toolsButton.focus();
   }
 
   const toolsButton = el("button", "attach-tools-item");
@@ -276,7 +282,7 @@ export function initSkillsTools() {
     });
     new MutationObserver(() => {
       if (attach.hidden || attach.classList.contains("motion-leave")) {
-        if (toolsCtl || !sub.hidden) closeTools(false);
+        if (toolsCtl || isMotionOpen(sub)) closeTools(false);
       }
     }).observe(attach, { attributes: true, attributeFilter: ["hidden", "class"] });
     attach.addEventListener("keydown", (e) => {

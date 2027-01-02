@@ -70,7 +70,7 @@ export async function automationFixture(t) {
       for await (const c of req) raw += c;
       const body = raw ? JSON.parse(raw) : {};
       const dashboard = req.headers["x-hermes-session-token"] === "dashboard-canary-0123456789";
-      if (url.pathname === "/v1/health") return json(res, 200, { status: "ok", version: "1.1.2" });
+      if (url.pathname === "/v1/health" || /^\/p\/[^/]+\/v1\/health$/.test(url.pathname)) return json(res, 200, { status: "ok", version: "1.1.2" });
       if (dashboard && url.pathname === "/api/profiles") return json(res, 200, { profiles: [...profiles.keys()].map((name) => ({ name, is_default: name === "default" })) });
       if (dashboard && url.pathname === "/api/env/reveal") return json(res, 200, { value: profiles.get(body.profile)?.key });
       const scoped = url.pathname.match(/^\/p\/([^/]+)(\/.*)$/);

@@ -20,7 +20,7 @@ test("Chunk 3 UI: desktop attach menu, image/PDF/error chips, lightbox, mobile s
     return { open: !menu.hidden, width: Math.round(r.width), rows, clickable: Boolean(hit && menu.contains(hit)) };
   })()`);
   assert.equal(menuInfo.width, 240);
-  assert.deepEqual(menuInfo.rows, ["Upload a file"]);
+  assert.deepEqual(menuInfo.rows, ["Upload a file", "Tools"]);
   assert.equal(menuInfo.clickable, true);
 
   // 2. Upload image + PDF + empty error file via DataTransfer onto file input

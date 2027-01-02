@@ -5,6 +5,7 @@ import { checkScopes } from './scope-guards.mjs';
 const TEXT_EXTS = new Set(['.mjs', '.js', '.cjs', '.ts', '.css', '.html', '.json', '.yml', '.yaml', '.md', '.svg']);
 const SOURCE_EXTS = new Set(['.mjs', '.js', '.cjs', '.ts', '.css', '.html', '.json']);
 const SELF = new Set(['scripts/guards.mjs', 'scripts/scan-personal-data.mjs']);
+const isCapturedFixture = (file) => /^tests\/fixtures-[a-z0-9-]+\.json$/.test(file);
 
 function countLines(text) {
   if (text === '') return 0;
@@ -251,6 +252,8 @@ function runSelfTests() {
   check('duplicate-copy-reference', Boolean(sourcePatchToken('import "./app-copy.js";', '.js')));
   check('http-update-method', !sourcePatchToken('request("PATCH");', '.js'));
   check('patch-identifier-still-fails', Boolean(sourcePatchToken('const chatPatch = 1;', '.js')));
+  check('json-patch-still-fails', Boolean(sourcePatchToken('{"tool":"patch"}', '.json')));
+  check('captured-fixture-only', isCapturedFixture('tests/fixtures-automation.json') && !isCapturedFixture('package.json') && !isCapturedFixture('server/automation.mjs'));
   return failures;
 }
 const selfFailures = runSelfTests();
@@ -308,7 +311,7 @@ for (const file of files) {
     let text;
     try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
     if (isOver400(text)) errors.push(`over 400 lines: ${file} (${countLines(text)})`);
-    if (SOURCE_EXTS.has(ext) && SELF.has(file) === false && sourcePatchToken(text, ext)) errors.push(`patch-era identifier "${sourcePatchToken(text, ext)}" in ${file}`);
+    if (SOURCE_EXTS.has(ext) && SELF.has(file) === false && !isCapturedFixture(file) && sourcePatchToken(text, ext)) errors.push(`patch-era identifier "${sourcePatchToken(text, ext)}" in ${file}`);
   }
 }
 const allowedStyles = new Set(["public/app.css", "public/motion.css", "public/chats.css", "public/chat-panels.css", "public/attachments.css", "public/speech.css", "public/agent-cards.css", "public/bots.css", "public/automation.css"]);

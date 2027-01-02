@@ -35,6 +35,10 @@ export async function toggle(profile, kind, item) {
   notify();
 }
 
+export function isPending(profile, kind, item) {
+  return pending.has(profile + ":" + kind + ":" + item.name);
+}
+
 export function enabledState(profile, kind, item) {
   const key = profile + ":" + kind + ":" + item.name;
   return pending.has(key) ? pending.get(key) : item.enabled;
@@ -56,7 +60,7 @@ export function switchControl(profile, kind, item, visual = false) {
     sw.setAttribute("aria-label", label);
     sw.dataset.focus = kind + ":" + item.name;
     if (pending.has(profile + ":" + kind + ":" + item.name)) sw.setAttribute("aria-disabled", "true");
-    sw.addEventListener("click", () => toggle(profile, kind, item));
+    sw.addEventListener("click", (e) => { e.stopPropagation(); toggle(profile, kind, item); });
   }
   return sw;
 }
