@@ -24,12 +24,12 @@ function clipboardIcon() {
   svg.setAttribute("aria-hidden", "true");
   const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
   rect.setAttribute("x", "9");
-  rect.setAttribute("y", "9");
-  rect.setAttribute("width", "11");
-  rect.setAttribute("height", "11");
+  rect.setAttribute("y", "2");
+  rect.setAttribute("width", "13");
+  rect.setAttribute("height", "13");
   rect.setAttribute("rx", "2");
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1");
+  path.setAttribute("d", "M5 9H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-1");
   svg.append(rect, path);
   return svg;
 }
@@ -50,7 +50,15 @@ async function writeClipboard(text, button) {
 
 function articleText(button) {
   const body = button.closest(".message")?.querySelector(".message-body");
-  return body ? body.innerText : "";
+  if (!body) return "";
+  const clone = body.cloneNode(true);
+  clone.querySelectorAll(".code-head").forEach((head) => head.remove());
+  clone.style.position = "absolute";
+  clone.style.left = "-9999px";
+  document.body.appendChild(clone);
+  const text = clone.innerText;
+  clone.remove();
+  return text;
 }
 
 function actionRow(text) {

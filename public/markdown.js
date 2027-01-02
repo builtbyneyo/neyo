@@ -168,9 +168,9 @@ function createCodeBlock(langRaw, codeText) {
   const svg = document.createElementNS(NS, "svg");
   [["width", "14"], ["height", "14"], ["viewBox", "0 0 24 24"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "2"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"], ["aria-hidden", "true"]].forEach(([k, v]) => svg.setAttribute(k, v));
   const rect = document.createElementNS(NS, "rect");
-  [["x", "9"], ["y", "9"], ["width", "13"], ["height", "13"], ["rx", "2"]].forEach(([k, v]) => rect.setAttribute(k, v));
+  [["x", "9"], ["y", "2"], ["width", "13"], ["height", "13"], ["rx", "2"]].forEach(([k, v]) => rect.setAttribute(k, v));
   const path = document.createElementNS(NS, "path");
-  path.setAttribute("d", "M5 15H4a2 2 0 0 1-2-2V 4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1");
+  path.setAttribute("d", "M5 9H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-1");
   svg.appendChild(rect);
   svg.appendChild(path);
   svg.classList.add("clip-mark");
@@ -182,11 +182,11 @@ function createCodeBlock(langRaw, codeText) {
   check.appendChild(checkPath);
   button.appendChild(check);
   const round = document.createElementNS(NS, "svg");
-  [["class", "check-round"], ["viewBox", "0 0 24 24"], ["aria-hidden", "true"]].forEach(([k, v]) => round.setAttribute(k, v));
+  [["class", "check-round"], ["viewBox", "0 0 24 24"], ["fill", "none"], ["aria-hidden", "true"]].forEach(([k, v]) => round.setAttribute(k, v));
   const circle = document.createElementNS(NS, "circle");
-  [["cx", "12"], ["cy", "12"], ["r", "10"], ["fill", "#1084fe"]].forEach(([k, v]) => circle.setAttribute(k, v));
+  [["cx", "12"], ["cy", "12"], ["r", "10.5"], ["fill", "none"], ["stroke", "#1084fe"], ["stroke-width", "1.5"]].forEach(([k, v]) => circle.setAttribute(k, v));
   const roundPath = document.createElementNS(NS, "path");
-  [["d", "M7.5 12.5 10.5 15.5 16.5 9"], ["fill", "none"], ["stroke", "#ffffff"], ["stroke-width", "2"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"]].forEach(([k, v]) => roundPath.setAttribute(k, v));
+  [["d", "M7.5 12.5 10.5 15.5 16.5 9"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "2"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"]].forEach(([k, v]) => roundPath.setAttribute(k, v));
   round.append(circle, roundPath);
   button.appendChild(round);
   button.addEventListener("click", () => {

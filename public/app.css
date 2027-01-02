@@ -156,7 +156,7 @@ button:disabled, textarea:disabled { opacity: 0.6; cursor: not-allowed; }
 #chat-title { position: absolute; left: 50%; top: 9px; transform: translateX(-50%); max-width: min(520px, calc(100% - 180px)); height: 38px; padding: 0 12px; border-radius: 19px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-composer); display: flex; align-items: center; justify-content: center; pointer-events: none; }
 #chat-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 400; color: var(--text); }
 #scroll-bottom { position: absolute; left: 50%; bottom: 130px; transform: translateX(-50%); width: 34px; height: 34px; border-radius: 50%; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-composer); color: var(--text-secondary); display: inline-flex; align-items: center; justify-content: center; z-index: 5; }
-#scroll-bottom svg, .code-clipboard svg, .message-clipboard svg { width: 16px; height: 16px; display: block; }
+#scroll-bottom svg { width: 16px; height: 16px; display: block; }
 #chat[data-mode="thread"] #messages { display: flex; flex: 1; width: 100%; max-width: 730px; overflow-y: auto; flex-direction: column; gap: 0; padding: 76px 0 28px; min-height: 0; scrollbar-width: thin; }
 .message { max-width: 100%; }
 .message[data-role="user"] { align-self: flex-end; max-width: 337px; margin: 0 0 16px; }
@@ -173,19 +173,23 @@ button:disabled, textarea:disabled { opacity: 0.6; cursor: not-allowed; }
 .message-body li { margin: 0 0 4px; }
 .message-body a { color: var(--accent); text-decoration: none; }
 .message-body code { font-family: ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace; font-size: 0.9em; background: var(--user-bubble); border-radius: 6px; padding: 1px 5px; }
-.message-body pre code { background: transparent; padding: 0; font-size: 13px; font-family: "Roboto Mono", ui-monospace, monospace; }
+.message-body pre code { background: transparent; padding: 0; font-size: 14px; font-family: "Roboto Mono", ui-monospace, monospace; }
 .code-block { margin: 0 0 16px; border: 1px solid var(--code-border); border-radius: 16px; background: var(--surface); overflow: hidden; }
 .code-head { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 1px 4px 11px; color: var(--text-muted); }
 .code-lang { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; font-weight: 500; }
-.code-lang svg { width: 14px; height: 14px; display: block; }
+.code-lang svg, .code-clipboard svg, .message-clipboard svg { width: 14px; height: 14px; display: block; }
+.code-clipboard .clip-mark, .message-clipboard svg { transform: translateX(-1px); }
 .code-clipboard, .message-clipboard { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); }
-.code-block pre { margin: 0; padding: 0 12px 12px; overflow-x: auto; }
-.code-block code { font-family: "Roboto Mono", ui-monospace, monospace; font-size: 13px; line-height: 22px; color: var(--text); white-space: pre; }
+.code-clipboard[data-copied="true"] .check-mark { width: 18px; height: 18px; }
+.code-clipboard[data-copied="true"]:hover { border-radius: 50%; }
+.code-block pre { margin: 0; padding: 2px 12px 10px; overflow-x: auto; }
+.code-block code { font-family: "Roboto Mono", ui-monospace, monospace; font-size: 14px; line-height: 24px; color: var(--text); white-space: pre; }
 .tok-keyword { color: #9159fe; }
 .tok-number { color: #ff6700; }
 .tok-string { color: #0f7b3a; }
 .tok-comment { color: var(--text-muted); }
 .table-wrap { margin: 0 0 16px; overflow-x: auto; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
+:root[data-theme="dark"] .table-wrap { border-color: #242323; }
 .message-body table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
 .message-body th, .message-body td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--menu-separator); white-space: nowrap; }
 .message-body th { font-weight: 600; }
@@ -220,5 +224,5 @@ button:disabled, textarea:disabled { opacity: 0.6; cursor: not-allowed; }
   .code-block pre { padding-left: 11px; }
   .message-body > :last-child { margin-bottom: 7px; }
   .code-clipboard[data-copied="true"] .check-mark { display: none; visibility: hidden; }
-  .code-clipboard[data-copied="true"] .check-round { display: inline-block; }
+  .code-clipboard[data-copied="true"] .check-round { display: inline-block; width: 26px; height: 26px; }
 }
