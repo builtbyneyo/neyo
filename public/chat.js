@@ -23,10 +23,10 @@ function clipboardIcon() {
   svg.setAttribute("stroke-linejoin", "round");
   svg.setAttribute("aria-hidden", "true");
   const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-  rect.setAttribute("x", "3.6");
+  rect.setAttribute("x", "2.6");
   rect.setAttribute("y", "0.6");
-  rect.setAttribute("width", "7.8");
-  rect.setAttribute("height", "7.8");
+  rect.setAttribute("width", "8.8");
+  rect.setAttribute("height", "8.8");
   rect.setAttribute("rx", "1.5");
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
   path.setAttribute("d", "M8.1 11.2H1.4Q0.6 11.2 0.6 10.4V 3.7");

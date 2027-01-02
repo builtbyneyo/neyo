@@ -178,8 +178,10 @@ button:disabled, textarea:disabled { opacity: 0.6; cursor: not-allowed; }
 .code-head { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 1px 4px 11px; color: var(--text-muted); }
 .code-lang { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; font-weight: 500; }
 .code-lang svg, .code-clipboard svg { width: 14px; height: 14px; display: block; }
-.message-clipboard svg { width: 12px; height: 12px; display: block; transform: translate(-2px, -1px); }
-.code-clipboard .clip-mark { transform: translateX(-1px); }
+.message-clipboard svg { width: 12px; height: 12px; display: block; transform: translate(-2px, -1px); stroke: #868685; }
+.code-clipboard .clip-mark { transform: translateX(-1px); stroke: #868685; }
+:where(:root[data-theme="dark"]) .code-clipboard .clip-mark, :where(:root[data-theme="dark"]) .message-clipboard svg { stroke: #949392; }
+.code-clipboard:hover .clip-mark, .message-clipboard:hover svg { stroke: var(--text); }
 .code-clipboard, .message-clipboard { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); }
 .code-clipboard[data-copied="true"] .check-mark { width: 18px; height: 18px; }
 .code-clipboard[data-copied="true"]:hover { border-radius: 50%; }
