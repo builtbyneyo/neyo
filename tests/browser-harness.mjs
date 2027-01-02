@@ -37,6 +37,7 @@ export async function startUiHarness() {
     ["api_arch", { id: "api_arch", session_id: "api_arch", title: "Archived Chat", archived: true, hidden: false, message_count: 2 }],
   ]);
 
+  const controlRef = { voice: false, turns: [] };
   const hermes = createServer(async (req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     const raw = await readBody(req);
@@ -64,6 +65,15 @@ export async function startUiHarness() {
       list.push({ id: list.length + 1, role: "user", content: typeof b.message === "string" ? b.message : "[Image attached at: C:\\secret\\img.png]\n[screenshot]" });
       list.push({ id: list.length + 1, role: "assistant", content: "Got your file." });
       res.writeHead(200, { "Content-Type": "text/event-stream" });
+      if (controlRef.voice) {
+        controlRef.turns.push({ sid, message: b.message });
+        const emit = (event, data) => res.write("event: " + event + "\n" + "data: " + JSON.stringify(data) + "\n\n");
+        emit("assistant.delta", { delta: "Got your file." });
+        emit("assistant.completed", { content: "Got your file." });
+        emit("run.completed", { messages: list.filter((m) => m.role !== "user") });
+        res.end();
+        return;
+      }
       res.write("data: " + JSON.stringify({ event: "text", text: "Got your file." }) + "\n\n");
       res.end("data: " + JSON.stringify({ event: "done" }) + "\n\n");
       return;
@@ -133,7 +143,8 @@ export async function startUiHarness() {
   const baseUrl = "http://127.0.0.1:" + app.address().port;
 
   return {
-    baseUrl, sessions, messages, dataDir, control,
+    baseUrl, sessions, messages, dataDir, control, turns: controlRef.turns,
+    enableVoice() { controlRef.voice = true; },
     async close() {
       control.releaseUpload();
       app.closeAllConnections?.(); await new Promise((r) => app.close(r));

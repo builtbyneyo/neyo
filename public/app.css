@@ -334,7 +334,7 @@ button:disabled, textarea:disabled { opacity: 0.6; cursor: not-allowed; }
 #voice-wave svg { display: block; width: 466px; height: 16px; fill: currentColor; }
 #composer[data-voice="connecting"] #voice-wave, :root[data-theme="dark"] #composer[data-voice="connecting"] #voice-wave { color: #868684; }
 #voice-mute, #voice-stop { position: absolute; top: 50%; width: 32px; height: 32px; margin-top: -16px; border-radius: 50%; align-items: center; justify-content: center; pointer-events: auto; }
-#composer[data-voice="connecting"] #voice-mute, #composer[data-voice="listening"] #voice-mute, #composer[data-voice="speaking"] #voice-mute, #composer[data-voice="muted"] #voice-mute, #voice-stop { display: inline-flex; }
+#composer[data-voice="connecting"] #voice-mute, #composer[data-voice="listening"] #voice-mute, #composer[data-voice="thinking"] #voice-mute, #composer[data-voice="speaking"] #voice-mute, #composer[data-voice="muted"] #voice-mute, #voice-stop { display: inline-flex; }
 #voice-mute { right: 53px; color: #7d7d7b; }
 #voice-mute svg { width: 20px; height: 20px; display: block; pointer-events: none; }
 #voice-mute[aria-pressed="true"] { background: #e4e2dd; color: #2b2b2a; }

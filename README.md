@@ -42,6 +42,51 @@ Some chat actions use the Hermes web app that the gateway can serve on loopback 
 
 Set `hermesWebappUrl` (or `HERMES_WEBAPP_URL`) and `hermesHome` (or `HERMES_HOME`) when the web app is enabled. If those are unset, Neyo treats the web app as unavailable.
 
+## Neyo Voice
+
+Neyo Voice uses the Hermes web app for speech. The default is free speech that runs locally on Windows, macOS and Linux: **Piper** for text to speech and **faster-whisper** for speech to text.
+
+Install `piper-tts` and `faster-whisper` into the Python environment used by Hermes, then set these options in the Hermes `config.yaml`:
+
+```yaml
+stt:
+  enabled: true
+  provider: local
+tts:
+  provider: piper
+  piper:
+    voice: en_US-lessac-medium
+```
+
+Hermes downloads the Piper voice on first use into `<HERMES_HOME>/cache/piper-voices/`. Speech then runs locally. Neyo does not change the Hermes configuration.
+
+To keep speech packages in a separate Python environment, download a voice with that environment's Python:
+
+```sh
+python -m pip install piper-tts
+python -m piper.download_voices en_US-lessac-medium --download-dir /path/to/voices
+```
+
+Then use a Hermes command provider with `scripts/local-piper.py` from this repository:
+
+```yaml
+tts:
+  provider: local_piper
+  providers:
+    local_piper:
+      type: command
+      format: wav
+      command: "/path/to/speech-env/bin/python /path/to/neyo/scripts/local-piper.py /path/to/voices/en_US-lessac-medium.onnx {input_path} {output_path}"
+```
+
+On Windows, use forward slashes, for example `C:/speech-env/Scripts/python.exe`. Restart the Hermes gateway after changing its configuration.
+
+- The microphone button starts inline dictation. Finish inserts editable text into the composer without sending it; Cancel or Escape discards the recording.
+- **Read aloud** is in the `...` menu of a completed assistant message.
+- Only live conversations open the voice screen.
+- The microphone is released when recording ends, on errors, when switching chats, and when leaving the page. Access requires HTTPS or localhost.
+- If speech fails, Neyo shows an error. Neyo does not switch to a remote or paid speech provider.
+
 ## Run
 
 ```sh

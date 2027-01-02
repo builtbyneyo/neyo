@@ -20,16 +20,20 @@ function movePending(turn) {
 }
 
 export function createTurnFlow(ctx) {
-  async function followTurn(turnId, after, token) {
+  async function followTurn(turnId, after, token, turn = null) {
     const response = await fetch("/api/chat/events?turnId=" + encodeURIComponent(turnId) + "&after=" + after);
     if (!response.ok) throw new Error("Could not follow the response");
-    return consume(response, token);
+    return consume(response, token, turn);
   }
-  async function consume(response, token) {
+  async function consume(response, token, turn = null) {
     let end = null;
     let lastSeq = 0;
     let failure = null;
     await readEvents(response, (event, data, id) => {
+      if (turn?.spoken) {
+        if (event === "assistant.delta" && typeof (data.delta ?? data.text) === "string") turn.replyText += data.delta ?? data.text;
+        if (event === "assistant.completed" && typeof data.content === "string" && data.content) turn.replyText = data.content;
+      }
       if (event === "neyo.error") { failure = data; return; }
       if (event === "neyo.end") { end = data; return; }
       if (token !== ctx.viewToken) return;
@@ -80,7 +84,7 @@ export function createTurnFlow(ctx) {
       await ctx.refreshUsage(ctx.currentSessionId);
     }
     await ctx.loadSessions();
-    if (token === ctx.viewToken && ctx.inputEl) ctx.inputEl.focus();
+    if (token === ctx.viewToken && ctx.inputEl && !turn.spoken) ctx.inputEl.focus();
   }
 
   function restoreElsewhere(turn) {
@@ -145,7 +149,9 @@ export function createTurnFlow(ctx) {
       await ctx.loadHealth();
       return;
     }
-    if (token === ctx.viewToken) {
+    if (turn.spoken) {
+      // Spoken messages leave the typed draft untouched.
+    } else if (token === ctx.viewToken) {
       if (ctx.inputEl) ctx.inputEl.value = "";
       ctx.shell?.growInput?.();
       writeDraft(ctx.draftKey(), "");
@@ -154,7 +160,7 @@ export function createTurnFlow(ctx) {
     }
     let result;
     try {
-      result = await consume(response, token);
+      result = await consume(response, token, turn);
     } catch {
       result = { end: null, failure: null, lastSeq: 0 };
     }
@@ -162,16 +168,59 @@ export function createTurnFlow(ctx) {
       if (result.failure?.stored === false) restoreElsewhere({ ...turn, sessionId: turn.sessionId || result.end?.sessionId || null });
       return;
     }
-    for (let attempt = 0; attempt < 30 && !result.end; attempt++) {
+    for (let attempt = 0; attempt < (turn.spoken ? 1 : 30) && !result.end; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       if (token !== ctx.viewToken) return;
       try {
-        const next = await followTurn(turn.turnId, result.lastSeq, token);
+        const next = await followTurn(turn.turnId, result.lastSeq, token, turn);
         result = { end: next.end, failure: next.failure || result.failure, lastSeq: Math.max(next.lastSeq, result.lastSeq) };
       } catch {}
     }
     if (!ctx.currentSessionId && result.end?.sessionId) ctx.currentSessionId = result.end.sessionId;
+    turn.result = result;
     await finishTurn(result, turn, token);
+  }
+  async function sendSpoken(text) {
+    const token = ctx.viewToken;
+    const originalKey = ctx.currentSessionId || "new";
+    const typed = ctx.inputEl?.value || "";
+    const keep = (draft) => {
+      const value = [typed, draft].filter(Boolean).join(String.fromCharCode(10));
+      const same = token === ctx.viewToken;
+      const key = same ? ctx.draftKey() : originalKey;
+      writeDraft(key, value);
+      if (same && ctx.inputEl) {
+        ctx.inputEl.value = value;
+        ctx.shell?.growInput?.();
+      }
+    };
+    if (ctx.activeTurn || !ctx.hermesState.reachable || ctx.hermesState.authorized === false || !ctx.hermesState.supported) {
+      keep(text);
+      return { ok: false };
+    }
+    const turn = { turnId: newTurnId(), message: text, sessionId: ctx.currentSessionId, attachmentIds: [], attachments: [], spoken: true, replyText: "", result: null };
+    if (!ctx.currentSessionId) setChatTitle(text.slice(0, 60));
+    const article = document.createElement("article");
+    article.className = "message";
+    article.dataset.role = "user";
+    const bubble = document.createElement("div");
+    bubble.className = "message-bubble";
+    bubble.textContent = text;
+    article.appendChild(bubble);
+    ctx.messagesEl.appendChild(article);
+    scrollMessagesToEnd();
+    await sendTurn(turn);
+    const result = turn.result;
+    if (token !== ctx.viewToken || !result || result.failure || result.end?.status !== "completed") {
+      keep(text);
+      return { ok: false };
+    }
+    if (token === ctx.viewToken && typed && ctx.inputEl && !ctx.inputEl.value) {
+      ctx.inputEl.value = typed;
+      ctx.shell?.growInput?.();
+      writeDraft(ctx.draftKey(), typed);
+    }
+    return { ok: true, replyText: turn.replyText };
   }
   async function handleSubmit() {
     if (!ctx.inputEl || ctx.activeTurn) return;
@@ -318,5 +367,5 @@ export function createTurnFlow(ctx) {
     }
   }
 
-  return { handleSubmit, resumeTurn, retryRecovery, discardRecovery, stopResponse, recoverPending };
+  return { handleSubmit, sendSpoken, resumeTurn, retryRecovery, discardRecovery, stopResponse, recoverPending };
 }

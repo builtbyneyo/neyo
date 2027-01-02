@@ -1,0 +1,121 @@
+/* Chunk 4: Dictation, Read-aloud, and Live Voice extensions */
+/* Live voice thinking & error layout */
+#voice-stage[data-status="thinking"] #voice-orb { opacity: 0.5; }
+#voice-stage[data-status="error"] #voice-status {
+  max-width: min(360px, 90vw);
+  text-align: center;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Dictation inline bar */
+#composer[data-dictation] #model-pill,
+#composer[data-dictation] #mic-btn,
+#composer[data-dictation] #send-btn {
+  display: none !important;
+}
+#composer[data-dictation] #voice-btn {
+  display: inline-flex;
+  opacity: 1;
+  cursor: default;
+}
+
+#dictation-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 148px;
+  height: 32px;
+  padding: 0 4px 0 13px;
+  margin-right: 4px;
+  border-radius: 999px;
+  background: var(--bg);
+  flex-shrink: 0;
+  animation: speech-fade-in 120ms ease-out both;
+}
+
+.dictation-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  width: 62px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.dictation-dot {
+  width: 2px;
+  height: 2px;
+  border-radius: 999px;
+  background: #7e7d7d;
+  transition: height 75ms linear;
+}
+:root[data-theme="dark"] .dictation-dot {
+  background: #969493;
+}
+
+.dictation-transcribing {
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#dictation-cancel {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+#dictation-cancel:hover { color: var(--text); }
+#dictation-cancel svg { width: 14px; height: 14px; }
+
+#dictation-finish {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--text);
+  color: var(--surface);
+  flex-shrink: 0;
+}
+#dictation-finish:disabled { opacity: 0.45; cursor: default; }
+.read-aloud-stop svg, #dictation-finish svg { width: 16px; height: 16px; }
+
+@media (max-width: 768px) {
+  #dictation-bar {
+    width: auto;
+    padding: 0;
+    gap: 6px;
+    background: transparent;
+  }
+}
+
+/* Read-aloud stop button in message actions */
+.read-aloud-stop {
+  animation: speech-fade-in 120ms ease-out both;
+}
+.message[data-reading="true"] .message-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@keyframes speech-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+:root[data-reduce-motion="true"] #dictation-bar,
+:root[data-reduce-motion="true"] .read-aloud-stop {
+  animation: none;
+}

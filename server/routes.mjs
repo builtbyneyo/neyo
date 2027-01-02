@@ -1,6 +1,7 @@
 import { EFFORTS, MODEL_ID, SESSION_ID, TURN_ID, hermesJson, hermesStatus } from "./hermes.mjs";
 import { hermesDefaultModel, knownModels, setDefaultModel } from "./defaults.mjs";
 import { handleChatRoutes } from "./chat-routes.mjs";
+import { handleSpeechRoutes } from "./speech-routes.mjs";
 import { handleAttachRoutes } from "./attach-routes.mjs";
 import { MAX_ATTACHMENTS_PER_MESSAGE, validAttachmentId, validScope } from "./attachments.mjs";
 import { sessionTurn, startTurn, stopTurn, streamTurn, sweepTurns, turnSummary } from "./turns.mjs";
@@ -189,6 +190,7 @@ export async function handleApi(req, res, config, store, url) {
     json(res, 200, { discarded: Boolean(turn) || recovered.resolved > 0, resolvedUnknown: recovered.resolved });
     return true;
   }
+  if (await handleSpeechRoutes(req, res, config, url, { json, readJson })) return true;
   if (await handleAttachRoutes(req, res, config, store, url, { json, query })) return true;
   if (await handleChatRoutes(req, res, config, url, { json, onlyKeys, query, readJson, store })) {
     if (req.method === "DELETE" && res.statusCode < 300 && store.attachments) {

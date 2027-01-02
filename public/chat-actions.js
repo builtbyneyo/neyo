@@ -125,7 +125,7 @@ export function attachMessageActions(article, opts) {
   if (role === "assistant") {
     const more = iconBtn("msg-icon", "More message actions", MORE_SVG, (event) => {
       event.stopPropagation();
-      openMessageMenu(more, { messageId, isLastAssistant, isLastUser, handlers });
+      openMessageMenu(more, { messageId, isLastAssistant, isLastUser, handlers, article });
     });
     more.setAttribute("aria-haspopup", "menu");
     more.setAttribute("aria-expanded", "false");
@@ -140,12 +140,20 @@ function openMessageMenu(trigger, opts) {
   if (opts.isLastAssistant && opts.handlers?.onRegenerate) items.push({ id: "regenerate", label: "Regenerate" });
   if (opts.handlers?.onBranch) items.push({ id: "branch", label: "Branch in new chat" });
   if ((opts.isLastAssistant || opts.isLastUser) && opts.handlers?.onUndo) items.push({ id: "undo", label: "Undo last turn" });
+  const speech = opts.handlers?.speech?.();
+  if (speech && opts.article) items.push({ id: "read-aloud", label: speech.isReadingArticle(opts.article) ? "Stop reading aloud" : "Read aloud" });
   if (!items.length) return;
   openSessionMenu({
     trigger,
     items,
     onAction: (action) => {
-      if (action === "regenerate") opts.handlers.onRegenerate(opts.messageId);
+      if (action === "read-aloud") {
+        const body = opts.article.querySelector(".message-body")?.cloneNode(true);
+        if (!body) return;
+        body.querySelectorAll("button").forEach((b) => b.remove());
+        body.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, tr, div, br").forEach((b) => b.append(" "));
+        speech.toggleReadAloud({ article: opts.article, text: body.textContent || "" });
+      } else if (action === "regenerate") opts.handlers.onRegenerate(opts.messageId);
       else if (action === "branch") opts.handlers.onBranch(opts.messageId);
       else if (action === "undo") opts.handlers.onUndo(opts.messageId);
     },

@@ -20,14 +20,36 @@ const speakBars = [4,4,12,12,8,12,12,12,12,12,8,12,12,12,12,12,12,12,12,12,12,12
 const labels = {
   connecting: "",
   listening: "Listening",
+  thinking: "Thinking",
   speaking: "",
   muted: "Muted",
   error: "Voice isn't available",
 };
 
+const srLabels = {
+  connecting: "Connecting",
+  speaking: "Speaking",
+};
+
 let open = false;
-let state = { status: "error", muted: false, transcript: "" };
+let state = { status: "error", baseStatus: "listening", muted: false, transcript: "", message: "" };
 let returnFocus = null;
+let controller = null;
+let srStatusEl = null;
+
+function ensureSrStatus() {
+  if (srStatusEl || !stage) return srStatusEl;
+  srStatusEl = document.querySelector("#voice-sr-status");
+  if (!srStatusEl) {
+    srStatusEl = document.createElement("span");
+    srStatusEl.id = "voice-sr-status";
+    srStatusEl.className = "sr-only";
+    srStatusEl.setAttribute("role", "status");
+    srStatusEl.setAttribute("aria-live", "polite");
+    stage.appendChild(srStatusEl);
+  }
+  return srStatusEl;
+}
 
 function dotsSvg(points) {
   return points.map(([x, y]) => '<circle cx="' + x + '" cy="' + y + '" r="1.55"/>').join("");
@@ -103,10 +125,14 @@ function apply() {
   if (input) input.hidden = open;
   if (right) right.hidden = open;
   stage.dataset.status = status;
-  if (statusEl) statusEl.textContent = labels[status] || "";
+  if (statusEl) {
+    statusEl.textContent = status === "error" ? (state.message || labels.error) : (labels[status] || "");
+  }
+  const sr = ensureSrStatus();
+  if (sr) sr.textContent = open && srLabels[status] ? srLabels[status] : "";
   paintOrb(status);
   paintWave(status);
-  const live = status === "connecting" || status === "listening" || status === "speaking" || status === "muted";
+  const live = status === "connecting" || status === "listening" || status === "thinking" || status === "speaking" || status === "muted";
   if (muteBtn) {
     muteBtn.hidden = !live;
     muteBtn.setAttribute("aria-pressed", status === "muted" ? "true" : "false");
@@ -117,19 +143,26 @@ function apply() {
 }
 
 function setState(next = {}) {
-  const status = next.status || state.status;
+  const incomingStatus = next.status || state.status;
+  const isBase = incomingStatus === "connecting" || incomingStatus === "listening" || incomingStatus === "thinking" || incomingStatus === "speaking";
+  const baseStatus = isBase ? incomingStatus : state.baseStatus;
+  const muted = next.muted != null ? Boolean(next.muted) : (incomingStatus === "muted" ? true : (isBase ? state.muted : false));
+  const status = next.error ? "error" : (incomingStatus === "muted" ? baseStatus : incomingStatus);
+  const message = next.message != null ? String(next.message) : (status === "error" ? state.message : "");
   state = {
     status,
-    muted: next.muted != null ? Boolean(next.muted) : status === "muted",
+    baseStatus,
+    muted: status === "error" ? false : muted,
     transcript: next.transcript != null ? String(next.transcript) : state.transcript,
+    message,
   };
-  if (next.error) state.status = "error";
   apply();
   return getState();
 }
 
 function getState() {
-  return { ...state, open };
+  const effective = state.muted && state.status !== "error" ? "muted" : state.status;
+  return { ...state, status: effective, open };
 }
 
 function openVoice(next) {
@@ -139,18 +172,19 @@ function openVoice(next) {
   }
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : voiceBtn;
   open = true;
-  state = { status: "error", muted: false, transcript: "" };
+  state = { status: "connecting", baseStatus: "connecting", muted: false, transcript: "", message: "" };
   if (next) setState(next);
   else apply();
   stopBtn?.focus();
   return getState();
 }
 
-function closeVoice() {
+function closeVoice(fromController = false) {
   if (!open) return getState();
   open = false;
-  state = { status: "error", muted: false, transcript: "" };
+  state = { status: "error", baseStatus: "listening", muted: false, transcript: "", message: "" };
   apply();
+  if (!fromController) controller?.onClose?.();
   const chat = document.querySelector("#chat");
   if (chat && chat.dataset.mode === "home" && !motionReduced()) {
     chat.classList.remove("voice-return");
@@ -162,22 +196,33 @@ function closeVoice() {
     };
     chat.addEventListener("animationend", clear);
   }
-  const target = returnFocus && document.contains(returnFocus) && !returnFocus.hidden ? returnFocus : voiceBtn;
+  const canFocus = (el) => el && document.contains(el) && !el.hidden && getComputedStyle(el).display !== "none";
+  const target = canFocus(voiceBtn) ? voiceBtn : (canFocus(returnFocus) ? returnFocus : input);
   target?.focus();
   returnFocus = null;
   return getState();
 }
 
+export function setVoiceController(ctrl) {
+  controller = ctrl;
+}
+
 export function initVoice() {
   if (!composer || !voiceBtn) return null;
+  stage?.setAttribute("aria-label", "Neyo Voice");
+  voiceBtn.setAttribute("aria-label", "Neyo Voice");
   voiceBtn.setAttribute("aria-expanded", "false");
   voiceBtn.setAttribute("aria-controls", "voice-controls");
-  voiceBtn.addEventListener("click", () => openVoice());
+  voiceBtn.addEventListener("click", () => {
+    if (controller?.onStart) controller.onStart();
+    else openVoice({ status: "connecting" });
+  });
   stopBtn?.addEventListener("click", () => closeVoice());
   muteBtn?.addEventListener("click", () => {
     if (muteBtn.hidden) return;
-    const muted = !(state.muted || state.status === "muted");
-    setState({ status: muted ? "muted" : "listening", muted });
+    const muted = !state.muted;
+    setState({ muted });
+    controller?.onMute?.(muted);
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && open) {
@@ -191,7 +236,7 @@ export function initVoice() {
   apply();
   matchMedia("(max-width: 768px)").addEventListener("change", () => { if (open) apply(); });
   new MutationObserver(() => { if (open) apply(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  const api = { open: openVoice, close: closeVoice, setState, getState };
+  const api = { open: openVoice, close: closeVoice, setState, getState, setController: setVoiceController };
   window.neyoVoice = api;
   return api;
 }

@@ -25,6 +25,7 @@ const MENU_ICONS = {
   select: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5 8.2l2 2 4-4.2"/></svg>',
   empty: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M3 4.5h10"/><path d="M4.5 4.5l.6 8.2h5.8l.6-8.2"/></svg>',
   regenerate: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M12.5 8A4.5 4.5 0 1 1 11 4.4"/><path d="M12.6 2.8v1.5H10"/></svg>',
+  "read-aloud": '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2zM11 5.5a3.5 3.5 0 0 1 0 5M13 3.5a6 6 0 0 1 0 9"/></svg>',
   undo: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M4 6.5h6a3 3 0 1 1 0 6H7"/><path d="M6.2 4.2L3.8 6.5l2.4 2.3"/></svg>',
 };
 

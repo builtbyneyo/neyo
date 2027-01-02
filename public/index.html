@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/chats.css">
 <link rel="stylesheet" href="/chat-panels.css">
 <link rel="stylesheet" href="/attachments.css">
+<link rel="stylesheet" href="/speech.css">
 <link rel="stylesheet" href="/motion.css">
 <script type="module" src="/app.js"></script>
 </head>
@@ -103,7 +104,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
       </button>
       <form id="composer" data-state="idle">
-        <div id="voice-stage" hidden>
+        <div id="voice-stage" aria-label="Neyo Voice" hidden>
           <svg id="voice-orb" viewBox="0 0 58 57" aria-hidden="true"></svg>
           <p id="voice-status" role="status"></p>
         </div>
@@ -130,7 +131,7 @@
           <button id="mic-btn" type="button" aria-label="Dictate">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
           </button>
-          <button id="voice-btn" type="button" aria-label="Voice mode" aria-expanded="false" aria-controls="voice-controls">
+          <button id="voice-btn" type="button" aria-label="Neyo Voice" aria-expanded="false" aria-controls="voice-controls">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 9v6M8 5v14M12 3v18M16 6v12M20 9v6"/></svg>
           </button>
           <button id="stop-btn" type="button" aria-label="Stop" hidden>

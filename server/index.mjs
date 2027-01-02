@@ -84,7 +84,7 @@ function send(res, status, type, body) {
     "Content-Length": Buffer.byteLength(body),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self'; font-src 'self'; script-src 'self'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self'; media-src 'self' data: blob:; font-src 'self'; script-src 'self'; frame-ancestors 'none'",
   });
   res.end(body);
 }
@@ -201,7 +201,7 @@ export function createNeyoServer(options = {}) {
       work = Promise.resolve(req.method === "GET"
         ? sendJson(res, 200, { user: localUser(config), bots: listBots(config) })
         : sendJson(res, 405, { error: "method_not_allowed" }));
-    } else if (url.pathname.startsWith("/api/hermes/") || url.pathname.startsWith("/api/chat")) {
+    } else if (url.pathname.startsWith("/api/hermes/") || url.pathname.startsWith("/api/chat") || url.pathname.startsWith("/api/speech/")) {
       work = handleApi(req, res, config, turns, url);
     } else if (url.pathname === "/hermes" || url.pathname.startsWith("/hermes/")) {
       work = proxy(req, res, config, url.pathname, url.search);

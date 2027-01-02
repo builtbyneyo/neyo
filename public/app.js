@@ -5,6 +5,7 @@ import { clearMessages, initChat, renderHistory, scrollMessagesToEnd, setChatTit
 import { initModelPicker } from "./model-picker.js";
 import { initSettings } from "./settings.js";
 import { initVoice } from "./voice.js";
+import { initSpeech } from "./speech.js";
 import { initAttachments } from "./attachments.js";
 import { addStoredTools, addThought } from "./live.js";
 import { createReplyTracker, readDraft, writeDraft } from "./conversation.js";
@@ -66,9 +67,11 @@ const ctx = {
   loadHealth,
 };
 const flow = createTurnFlow(ctx);
+const speech = initSpeech({ flow, showError, onDraftChanged: () => saveDraft(), shell });
 
 async function rewindAndOptionallyResend(targetMessageId, replacementText) {
   if (!currentSessionId || activeTurn) return false;
+  speech.stopAll();
   const token = viewToken;
   const origin = currentSessionId;
   try {
@@ -108,6 +111,7 @@ const messageHandlers = {
   onEdit: (messageId, nextText) => rewindAndOptionallyResend(messageId, nextText),
   onRegenerate: async () => {
     if (!currentSessionId || activeTurn) return;
+    speech.stopAll();
     const token = viewToken;
     try {
       const res = await fetchJson("/api/chat/sessions/" + encodeURIComponent(currentSessionId) + "/rewind", {
@@ -132,6 +136,7 @@ const messageHandlers = {
       showToast("Could not regenerate reply: " + err.message);
     }
   },
+  speech: () => speech,
   onUndo: () => rewindAndOptionallyResend(null, null),
   onBranch: async (messageId) => {
     if (!currentSessionId) return;
@@ -275,6 +280,7 @@ async function loadHistory(id) {
   scrollMessagesToEnd();
 }
 async function selectSession(id) {
+  speech.stopAll();
   if (inputEl) saveDraft();
   currentSessionId = id;
   attachments.reset();
@@ -308,6 +314,7 @@ async function selectSession(id) {
   }
 }
 function startNewChat() {
+  speech.stopAll();
   if (inputEl) saveDraft();
   currentSessionId = null;
   attachments.reset();
