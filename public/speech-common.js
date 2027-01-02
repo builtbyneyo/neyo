@@ -1,9 +1,57 @@
 export const X_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
 export const CHECK_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5"/></svg>';
 export const STOP_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.6" fill="currentColor"/></svg>';
+const SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+let sharedEl = null;
+let _audioUnlocked = false;
+
+export function sharedAudio() {
+  if (!sharedEl) sharedEl = new Audio();
+  return sharedEl;
+}
+
+export function unlockSharedAudio() {
+  const audio = sharedAudio();
+  if (_audioUnlocked) return audio;
+  _audioUnlocked = true;
+  try {
+    audio.muted = true;
+    audio.src = SILENT_WAV;
+    const p = audio.play();
+    const done = () => {
+      try {
+        if (audio.src === SILENT_WAV) {
+          audio.pause();
+          audio.removeAttribute?.("src");
+        }
+        audio.muted = false;
+      } catch {}
+    };
+    if (p && typeof p.then === "function") p.then(done, done);
+    else done();
+  } catch {
+    try { audio.muted = false; } catch {}
+  }
+  return audio;
+}
+
+export function stopSharedAudio() {
+  if (!sharedEl) return;
+  try {
+    sharedEl.onended = null;
+    sharedEl.onerror = null;
+    sharedEl.onplaying = null;
+    sharedEl.pause();
+    sharedEl.removeAttribute?.("src");
+    sharedEl.load?.();
+  } catch {}
+}
 
 export function mapSpeechError(err, kind = "voice") {
-  const name = typeof err === "string" ? err : err?.name || err?.code || "";
+  const name = typeof err === "string" ? err : err?.code || err?.name || "";
+  if (name === "playback_failed") {
+    return kind === "read_aloud" ? "Couldn't read this message aloud." : "Speech playback failed. Try again.";
+  }
   if (name === "NotAllowedError" || name === "SecurityError") {
     return "Microphone access is blocked. Allow it in your browser settings and try again.";
   }
@@ -81,8 +129,53 @@ export async function postSpeak(text, signal) {
   return data.data_url;
 }
 
+export function stripMarkdownForSpeech(raw) {
+  let s = String(raw || "");
+  s = s.replace(/\x60\x60\x60[a-zA-Z0-9_-]*\r?\n([\s\S]*?)\x60\x60\x60/g, (_, code) => " " + code.trim() + " ");
+  s = s.replace(/\x60([^\x60]+)\x60/g, "$1");
+  s = s.replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1");
+  s = s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+  s = s.replace(/^\s{0,3}#{1,6}\s+/gm, "");
+  s = s.replace(/^\s{0,3}>\s?/gm, "");
+  s = s.replace(/^\s*[-*_]{3,}\s*$/gm, " ");
+  s = s.replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, "");
+  s = s.replace(/(\*\*|__|~~)(.*?)\1/g, "$2");
+  s = s.replace(/(\*|_)(.*?)\1/g, "$2");
+  return s.replace(/\s+/g, " ").trim();
+}
+
+export function splitSpeechChunks(text, maxLen = 600) {
+  const clean = stripMarkdownForSpeech(text);
+  if (!clean) return [];
+  const sentences = clean.split(/(?<=[.!?])\s+/);
+  const chunks = [];
+  let cur = "";
+  const flush = () => { if (cur) { chunks.push(cur); cur = ""; } };
+  for (const part of sentences) {
+    let seg = part.trim();
+    if (!seg) continue;
+    while (seg.length > maxLen) {
+      flush();
+      let cut = seg.lastIndexOf(" ", maxLen);
+      if (cut < Math.floor(maxLen / 2)) cut = maxLen;
+      chunks.push(seg.slice(0, cut).trim());
+      seg = seg.slice(cut).trim();
+    }
+    if (!cur) cur = seg;
+    else if (cur.length + 1 + seg.length <= maxLen) cur += " " + seg;
+    else { flush(); cur = seg; }
+  }
+  flush();
+  return chunks;
+}
+
 export function playAudio(audio, signal, onPlaying) {
   return new Promise((resolve, reject) => {
+    const fail = () => {
+      const err = new Error("playback_failed");
+      err.code = "playback_failed";
+      return err;
+    };
     const done = (error) => {
       signal.removeEventListener("abort", abort);
       audio.onended = null;
@@ -90,17 +183,34 @@ export function playAudio(audio, signal, onPlaying) {
       audio.onplaying = null;
       if (error) reject(error); else resolve();
     };
-    const abort = () => done();
+    const abort = () => { stopSharedAudio(); done(); };
     if (signal.aborted) return done();
     signal.addEventListener("abort", abort, { once: true });
+    audio.muted = false;
     audio.onended = () => done();
-    audio.onerror = () => done(new Error("playback_failed"));
+    audio.onerror = () => done(fail());
     audio.onplaying = () => { if (!signal.aborted) onPlaying?.(); };
     try {
       const p = audio.play();
-      if (p && typeof p.catch === "function") p.catch(done);
-    } catch (error) { done(error); }
+      if (p && typeof p.catch === "function") p.catch(() => done(fail()));
+    } catch { done(fail()); }
   });
+}
+
+export async function speakChunked(text, signal, onPlaying) {
+  const chunks = splitSpeechChunks(text, 600);
+  if (!chunks.length) return;
+  const audio = sharedAudio();
+  let nextFetch = postSpeak(chunks[0], signal);
+  for (let i = 0; i < chunks.length; i++) {
+    const dataUrl = await nextFetch;
+    if (signal.aborted) return;
+    nextFetch = i + 1 < chunks.length ? postSpeak(chunks[i + 1], signal) : null;
+    if (nextFetch) nextFetch.catch(() => {});
+    audio.src = dataUrl;
+    await playAudio(audio, signal, i === 0 ? onPlaying : undefined);
+    if (signal.aborted) return;
+  }
 }
 
 export function finishRecording(recorder, chunks, mime, release = () => {}) {

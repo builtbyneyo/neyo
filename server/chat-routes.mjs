@@ -113,9 +113,9 @@ async function handleRewind(config, sessionId, body, store) {
   if (targetMessageId !== null && (!Number.isInteger(targetMessageId) || targetMessageId <= 0)) {
     return { status: 400, data: { error: "invalid_target_message_id" } };
   }
-  const msgRes = await hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(sessionId) + "/messages");
+  const msgRes = await readSessionMessages(config, sessionId, { order: "oldest" });
   if (msgRes.status !== 200) return { status: msgRes.status, data: msgRes.data || { error: "session_not_found" } };
-  const messages = Array.isArray(msgRes.data?.data) ? msgRes.data.data : Array.isArray(msgRes.data?.messages) ? msgRes.data.messages : [];
+  const messages = msgRes.messages;
   let target = null;
   if (targetMessageId !== null) {
     target = messages.find((m) => Number(m.id) === targetMessageId && m.role === "user");
@@ -132,8 +132,9 @@ async function handleRewind(config, sessionId, body, store) {
   }
   const pending = pendingBranch(config, sessionId);
   if (pending) {
-    const kept = messages.slice(0, targetIdx).map((m) => Number(m.id));
-    setBranchState(config, sessionId, { ...pending, kept, target: Number(target.id) });
+    const keptRows = messages.slice(0, targetIdx);
+    const lastKept = [...keptRows].reverse().find((m) => m.role === "user" || m.role === "assistant");
+    setBranchState(config, sessionId, { ...pending, kept: keptRows.map((m) => Number(m.id)), target: Number(target.id), preview: typeof lastKept?.content === "string" ? lastKept.content.slice(0, 160) : "" });
   }
   const mut = pending
     ? { ok: true }
@@ -302,10 +303,10 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
       }
       const [meta, msgs] = await Promise.all([
         hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(id)),
-        hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(id) + "/messages"),
+        readSessionMessages(config, id, { order: "oldest" }),
       ]);
       if (meta.status !== 200) return json(res, meta.status, meta.data ?? { error: "session_not_found" }), true;
-      return json(res, 200, stripExport({ session: meta.data, messages: Array.isArray(msgs.data?.data) ? msgs.data.data : Array.isArray(msgs.data?.messages) ? msgs.data.messages : [] })), true;
+      return json(res, 200, stripExport({ session: meta.data, messages: msgs.messages })), true;
     }
 
     if (req.method !== "POST") return json(res, 405, { error: "method_not_allowed" }), true;

@@ -22,12 +22,23 @@ function tokens(str) {
 }
 function isPatchToken(tok) {
   const t = tok.toLowerCase();
-  return /^(fix|fixes|fixed|hotfix|patch|patched|patches|final|old|backup|backups|bak|tmp|temp|copy)\d*$/.test(t)
+  return /^(fix|fixes|fixed|hotfix|patch|patched|patches|final|old|backup|backups|bak|tmp|temp)\d*$/.test(t)
+    || /^copy\d+$/.test(t)
     || /^new\d+$/.test(t)
     || /^v[2-9]\d*$/.test(t)
     || /^(s15|s18|s19|s20|s2412|p14|p16)$/.test(t);
 }
+function isCopyDupName(name, allowBareCopy) {
+  const stem = name.replace(/(?:\.[a-z0-9]+)+$/i, "");
+  if (!allowBareCopy && /^copy$/i.test(stem)) return true;
+  if (/^copy[-_]?\d+$/i.test(stem)) return true;
+  if (/[a-z0-9]Copy(?:[-_]?\d+)?$/.test(stem)) return true;
+  if (/[A-Za-z0-9][-_]copy(?:[-_]?\d+)?$/i.test(stem)) return true;
+  return false;
+}
 function isPatchEraName(file) {
+  const segs = String(file).split(/[\\/]+/).filter(Boolean);
+  if (segs.some((seg) => isCopyDupName(seg, false))) return true;
   return tokens(file).some(isPatchToken);
 }
 function sourcePatchToken(text, ext) {
@@ -35,12 +46,12 @@ function sourcePatchToken(text, ext) {
   if (ext === '.css') return patchEraToken(clean.replace(/(^|[;{])(\s*position\s*:\s*)fixed(?=\s*(?:;|}|$))/g, '$1$2'));
   // HTTP PATCH is a standard method. Copying messages and data is a normal app feature.
   clean = clean.replace(/(["']|`)PATCH\1/g, '$1$1');
-  // Reject duplicate-source naming such as appCopy, app-copy.js, app_copy or copy2.
+  // Reject duplicate-source naming such as appCopy, app-copy.js, app_copy, copy2, copy-2.js, copy.js.
   for (const match of clean.matchAll(/[A-Za-z0-9_.-]+/g)) {
     const name = match[0];
-    if (/[a-z0-9]Copy\d*$/.test(name) || /[A-Za-z0-9][-_]copy\d*(?:\.[a-z]+)?$/i.test(name) || /^copy\d+$/i.test(name)) return 'copy';
+    if (/^copy\.[a-z0-9]+$/i.test(name) || isCopyDupName(name, true)) return 'copy';
   }
-  return tokens(clean).find((tok) => !/^copy$/i.test(tok) && isPatchToken(tok));
+  return tokens(clean).find(isPatchToken);
 }
 function patchEraToken(text) {
   return tokens(text).find(isPatchToken);
@@ -299,7 +310,7 @@ for (const file of files) {
     if (SOURCE_EXTS.has(ext) && SELF.has(file) === false && sourcePatchToken(text, ext)) errors.push(`patch-era identifier "${sourcePatchToken(text, ext)}" in ${file}`);
   }
 }
-const allowedStyles = new Set(["public/app.css", "public/motion.css", "public/chats.css", "public/chat-panels.css", "public/attachments.css", "public/speech.css"]);
+const allowedStyles = new Set(["public/app.css", "public/motion.css", "public/chats.css", "public/chat-panels.css", "public/attachments.css", "public/speech.css", "public/agent-cards.css"]);
 if (stylesheets.some((file) => !allowedStyles.has(file)) || stylesheets.length > allowedStyles.size) errors.push("unexpected stylesheets: " + stylesheets.join(", "));
 for (const file of stylesheets) {
   try {

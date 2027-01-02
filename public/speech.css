@@ -18,7 +18,7 @@
   display: none !important;
 }
 #composer[data-dictation] #voice-btn {
-  display: inline-flex;
+  display: inline-flex !important;
   opacity: 1;
   cursor: default;
 }
@@ -35,6 +35,10 @@
   background: var(--bg);
   flex-shrink: 0;
   animation: speech-fade-in 120ms ease-out both;
+}
+#composer[data-dictation="transcribing"] #dictation-bar {
+  width: auto;
+  gap: 6px;
 }
 
 .dictation-wave {
@@ -61,8 +65,7 @@
   line-height: 16px;
   color: var(--text-muted);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex-shrink: 0;
 }
 
 #dictation-cancel {

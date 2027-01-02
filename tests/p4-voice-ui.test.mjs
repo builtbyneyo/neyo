@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { openCdpPage, startUiHarness } from "./browser-harness.mjs";
 
-const INIT = "window.fake={streams:[],requests:0,level:0,deny:\"\",delay:false,pending:[],audio:[],external:[],cloud:0,errors:[],disconnect:false,states:[]};\nconst f=window.fake;\nwindow.addEventListener(\"error\",e=>f.errors.push(e.message));\nwindow.addEventListener(\"unhandledrejection\",e=>f.errors.push(String(e.reason)));\nfunction makeStream(){const track=new EventTarget();Object.assign(track,{enabled:true,readyState:\"live\",stop(){this.readyState=\"ended\";}});const stream={getTracks:()=>[track],getAudioTracks:()=>[track]};return stream;}\nObject.defineProperty(navigator,\"mediaDevices\",{configurable:true,value:{getUserMedia:async()=>{f.requests++;if(f.delay)await new Promise(r=>f.pending.push(r));if(f.deny){const e=new Error(f.deny);e.name=f.deny;throw e;}const s=makeStream();f.streams.push(s);return s;}}});\nf.active=()=>f.streams.flatMap(s=>s.getTracks()).filter(t=>t.readyState===\"live\").length;\nwindow.MediaRecorder=class extends EventTarget{static isTypeSupported(){return true;}constructor(s){super();this.stream=s;this.mimeType=\"audio/webm\";this.state=\"inactive\";}start(){if(f.recorderFail)throw new Error(\"recorder failed\");this.state=\"recording\";f.recorder=this;}stop(){if(this.state===\"inactive\")return;this.state=\"inactive\";setTimeout(()=>{this.ondataavailable?.({data:new Blob([\"recorded audio\"],{type:\"audio/webm\"})});this.dispatchEvent(new Event(\"stop\"));},0);}};\nwindow.AudioContext=class{constructor(){this.state=\"running\";}createMediaStreamSource(){return {connect(){}};}createAnalyser(){return {fftSize:128,frequencyBinCount:128,getByteTimeDomainData(b){for(let i=0;i<b.length;i++)b[i]=128+(i%2?1:-1)*Math.round(f.level*100);}};}async resume(){}async close(){this.state=\"closed\";}};\nwindow.Audio=class{constructor(src){this.src=src;f.audio.push(this);}play(){this.playing=true;setTimeout(()=>{if(f.playFail)this.onerror?.();else this.onplaying?.();},0);return Promise.resolve();}pause(){this.playing=false;}end(){this.playing=false;this.onended?.();}};\nwindow.SpeechRecognition=window.webkitSpeechRecognition=class{constructor(){f.cloud++;}start(){f.cloud++;}};\nconst nativeFetch=window.fetch.bind(window);window.fetch=(u,o)=>{const url=new URL(String(u),location.href);if(url.origin!==location.origin)f.external.push(url.href);if(url.pathname===\"/api/chat\"&&f.disconnect)return Promise.reject(new TypeError(\"offline\"));return nativeFetch(u,o);};\nnew MutationObserver(()=>{const stage=document.querySelector(\"#voice-stage\");if(stage&&!stage.hidden){const s=stage.dataset.status;if(f.states.at(-1)!==s)f.states.push(s);}}).observe(document,{subtree:true,attributes:true,attributeFilter:[\"data-status\",\"hidden\"],childList:true});";
+const INIT = "window.fake={streams:[],requests:0,level:0,deny:\"\",delay:false,pending:[],audio:[],external:[],cloud:0,errors:[],disconnect:false,states:[]};\nconst f=window.fake;\nwindow.addEventListener(\"error\",e=>f.errors.push(e.message));\nwindow.addEventListener(\"unhandledrejection\",e=>f.errors.push(String(e.reason)));\nfunction makeStream(){const track=new EventTarget();Object.assign(track,{enabled:true,readyState:\"live\",stop(){this.readyState=\"ended\";}});const stream={getTracks:()=>[track],getAudioTracks:()=>[track]};return stream;}\nObject.defineProperty(navigator,\"mediaDevices\",{configurable:true,value:{getUserMedia:async()=>{f.requests++;if(f.delay)await new Promise(r=>f.pending.push(r));if(f.deny){const e=new Error(f.deny);e.name=f.deny;throw e;}const s=makeStream();f.streams.push(s);return s;}}});\nf.active=()=>f.streams.flatMap(s=>s.getTracks()).filter(t=>t.readyState===\"live\").length;\nwindow.MediaRecorder=class extends EventTarget{static isTypeSupported(){return true;}constructor(s){super();this.stream=s;this.mimeType=\"audio/webm\";this.state=\"inactive\";}start(){if(f.recorderFail)throw new Error(\"recorder failed\");this.state=\"recording\";f.recorder=this;}stop(){if(this.state===\"inactive\")return;this.state=\"inactive\";setTimeout(()=>{this.ondataavailable?.({data:new Blob([\"recorded audio\"],{type:\"audio/webm\"})});this.dispatchEvent(new Event(\"stop\"));},0);}};\nwindow.AudioContext=class{constructor(){this.state=\"running\";}createMediaStreamSource(){return {connect(){}};}createAnalyser(){return {fftSize:128,frequencyBinCount:128,getByteTimeDomainData(b){for(let i=0;i<b.length;i++)b[i]=128+(i%2?1:-1)*Math.round(f.level*100);}};}async resume(){}async close(){this.state=\"closed\";}};\nwindow.Audio=class{constructor(src){this.src=src||\"\";this.plays=0;f.audio.push(this);}removeAttribute(k){if(k===\"src\")this.src=\"\";}play(){if(this.src&&!this.src.includes(\"UklGRigAAABXQVZF\")){this.plays++;this.playing=true;setTimeout(()=>{if(f.playFail)this.onerror?.();else this.onplaying?.();},0);}return Promise.resolve();}pause(){this.playing=false;}end(){this.playing=false;this.onended?.();}};\nwindow.SpeechRecognition=window.webkitSpeechRecognition=class{constructor(){f.cloud++;}start(){f.cloud++;}};\nconst nativeFetch=window.fetch.bind(window);window.fetch=(u,o)=>{const url=new URL(String(u),location.href);if(url.origin!==location.origin)f.external.push(url.href);if(url.pathname===\"/api/chat\"&&f.disconnect)return Promise.reject(new TypeError(\"offline\"));return nativeFetch(u,o);};\nnew MutationObserver(()=>{const stage=document.querySelector(\"#voice-stage\");if(stage&&!stage.hidden){const s=stage.dataset.status;if(f.states.at(-1)!==s)f.states.push(s);}}).observe(document,{subtree:true,attributes:true,attributeFilter:[\"data-status\",\"hidden\"],childList:true});";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, label, timeout = 8000) {
@@ -103,14 +103,14 @@ test("P4-R10 read aloud speaks only the chosen assistant message and stops on me
   assert.equal(await x.run("document.querySelectorAll('.read-aloud-stop').length"), 0);
 
   await x.read();
-  await x.wait("fake.audio.length === 2");
+  await x.wait("fake.audio.length === 1 && fake.audio[0].plays === 2 && fake.audio[0].playing");
   await x.read();
-  assert.equal(await x.run("fake.audio[1].playing"), false);
+  assert.equal(await x.run("fake.audio[0].playing"), false);
 
   await x.read();
-  await x.wait("fake.audio.length === 3");
+  await x.wait("fake.audio.length === 1 && fake.audio[0].plays === 3 && fake.audio[0].playing");
   await x.open("api_arch");
-  assert.equal(await x.run("fake.audio[2].playing"), false);
+  assert.equal(await x.run("fake.audio[0].playing"), false);
 });
 
 test("P4-R08 P4-A08 P4-X16 live voice completes two turns with keyboard mute, unmute and Escape", { timeout: 30000 }, async (t) => {
@@ -123,7 +123,7 @@ test("P4-R08 P4-A08 P4-X16 live voice completes two turns with keyboard mute, un
     await x.run("fake.level=0.3,true");
     await sleep(300);
     await x.run("fake.level=0,true");
-    await x.wait("fake.audio.length === " + (i + 1) + " && document.querySelector('#voice-stage').dataset.status === 'speaking'");
+    await x.wait("fake.audio.length === 1 && fake.audio[0].plays === " + (i + 1) + " && document.querySelector('#voice-stage').dataset.status === 'speaking'");
     assert.equal(await x.run("document.querySelector('#voice-sr-status').textContent"), "Speaking");
     if (i === 0) {
       await x.click("#voice-mute");
@@ -132,7 +132,7 @@ test("P4-R08 P4-A08 P4-X16 live voice completes two turns with keyboard mute, un
       await x.click("#voice-mute");
       await x.wait("document.querySelector('#voice-stage').dataset.status === 'speaking'");
     }
-    await x.run("fake.audio.at(-1).end(),true");
+    await x.run("fake.audio[0].end(),true");
     await x.wait("document.querySelector('#voice-stage').dataset.status === 'listening'");
   }
   assert.deepEqual(x.h.turns.map(t => t.message), ["spoken turn 1", "spoken turn 2"]);

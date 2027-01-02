@@ -2,7 +2,7 @@ import { motionReduced } from "./motion.js";
 import { setVoiceController } from "./voice.js";
 import { showToast } from "./chat-menu.js";
 import { createLiveVoice } from "./speech-live.js";
-import { X_SVG, CHECK_SVG, STOP_SVG, mapSpeechError, playAudio, finishRecording, stopStream, postTranscribe, postSpeak, preferredMimeType, insertAtCaret } from "./speech-common.js";
+import { CHECK_SVG, X_SVG, STOP_SVG, stopStream, preferredMimeType, blobToDataUrl, insertAtCaret, mapSpeechError, postTranscribe, finishRecording, unlockSharedAudio, stopSharedAudio, speakChunked } from "./speech-common.js";
 export { mapSpeechError } from "./speech-common.js";
 
 export function initSpeech(opts = {}) {
@@ -54,10 +54,8 @@ export function initSpeech(opts = {}) {
   function stopReadAloud() {
     readAbort?.abort();
     readAbort = null;
-    if (activeAudio) {
-      try { activeAudio.pause(); activeAudio.src = ""; } catch {}
-      activeAudio = null;
-    }
+    stopSharedAudio();
+    activeAudio = null;
     if (readingArticle) {
       delete readingArticle.dataset.reading;
       readingArticle.querySelector(".read-aloud-stop")?.remove();
@@ -78,6 +76,7 @@ export function initSpeech(opts = {}) {
     stopAllAudio();
     const clean = String(text || "").trim();
     if (!clean) return;
+    unlockSharedAudio();
     readingArticle = article;
     article.dataset.reading = "true";
     const actions = article.querySelector(".message-actions");
@@ -94,11 +93,7 @@ export function initSpeech(opts = {}) {
     const ac = new AbortController();
     readAbort = ac;
     try {
-      const dataUrl = await postSpeak(clean, ac.signal);
-      if (ac.signal.aborted || readingArticle !== article) return;
-      const audio = new Audio(dataUrl);
-      activeAudio = audio;
-      await playAudio(audio, ac.signal);
+      await speakChunked(clean, ac.signal);
     } catch (err) {
       if (!ac.signal.aborted) showToast(mapSpeechError(err, "read_aloud"), 5000);
     } finally {
@@ -129,6 +124,7 @@ export function initSpeech(opts = {}) {
     dictChunks = [];
     dictBar?.remove();
     dictBar = null;
+    if (input) input.readOnly = false;
     if (composer) delete composer.dataset.dictation;
     if (voiceBtn) voiceBtn.disabled = false;
     dictState = "idle";
@@ -226,6 +222,7 @@ export function initSpeech(opts = {}) {
       return;
     }
     dictStream = stream;
+    if (input) input.readOnly = true;
     if (composer) composer.dataset.dictation = "recording";
     if (voiceBtn) voiceBtn.disabled = true;
 
@@ -323,6 +320,7 @@ export function initSpeech(opts = {}) {
     nextCapture: () => ++captureToken,
     currentCapture: () => captureToken,
     stopOtherAudio: () => {
+      showError("");
       stopReadAloud();
       if (dictState !== 'idle') cancelDictation(false);
     },
@@ -347,8 +345,9 @@ export function initSpeech(opts = {}) {
     micBtn.addEventListener("click", (e) => startDictation(e.detail === 0));
   }
 
+  const hasOpenOverlay = () => Boolean(document.querySelector('#app[data-drawer="open"]')) || [...document.querySelectorAll('#settings-layer, [role="menu"], [role="listbox"], [role="dialog"], [aria-modal="true"], dialog[open]')].some((node) => !node.hidden && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden");
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && dictState !== "idle") {
+    if (event.key === "Escape" && dictState !== "idle" && !hasOpenOverlay()) {
       event.preventDefault();
       event.stopPropagation();
       cancelDictation(true);

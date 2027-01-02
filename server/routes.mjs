@@ -82,6 +82,13 @@ export async function handleApi(req, res, config, store, url) {
     if (body.error) return json(res, body.error, { error: body.error === 413 ? "body_too_large" : "invalid_body" }), true;
     const problem = validateChat(body.value);
     if (problem) return json(res, 400, { error: problem }), true;
+    if (!store.preStarting) store.preStarting = new Map();
+    let releaseChatStart = () => {};
+    const chatStartGate = new Promise((resolve) => { releaseChatStart = resolve; });
+    const ownGate = !store.preStarting.has(body.value.turnId);
+    if (ownGate) store.preStarting.set(body.value.turnId, chatStartGate);
+    const releaseStart = () => { if (ownGate && store.preStarting.get(body.value.turnId) === chatStartGate) store.preStarting.delete(body.value.turnId); releaseChatStart(); };
+    try {
     const status = await hermesStatus(config);
     if (!status.reachable || !status.authorized) return json(res, 502, { error: status.authorized === false && status.reachable ? "hermes_unauthorized" : "hermes_unavailable", message: status.message }), true;
     if (!status.supported) return json(res, 409, { error: "unsupported_hermes_version", message: status.message }), true;
@@ -105,15 +112,19 @@ export async function handleApi(req, res, config, store, url) {
       return json(res, result.status, result.body), true;
     }
     if (result.duplicate && result.turn.done) store.attachments?.release(attIds);
+    releaseStart();
     const after = 0;
     streamTurn(req, res, result.turn, after);
     return true;
+    } finally { releaseStart(); }
   }
   if (p === "/api/chat/stop") {
     if (req.method !== "POST") return json(res, 405, { error: "method_not_allowed" }), true;
     const body = await readJson(req, 4096);
     if (body.error) return json(res, body.error, { error: "invalid_body" }), true;
     if (!onlyKeys(body.value, ["turnId"]) || typeof body.value.turnId !== "string" || !TURN_ID.test(body.value.turnId)) return json(res, 400, { error: "invalid_turn_id" }), true;
+    if (store.preStarting?.has(body.value.turnId)) await store.preStarting.get(body.value.turnId);
+    if (store.starting?.has(body.value.turnId)) await store.starting.get(body.value.turnId);
     const turn = store.turns.get(body.value.turnId);
     if (!turn) return json(res, 404, { error: "turn_not_found" }), true;
     if (turn.done) return json(res, 200, { status: turn.status, runId: turn.runId }), true;

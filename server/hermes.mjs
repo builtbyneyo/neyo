@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { publicResponse, translateBody, upstreamPath } from "./branch-state.mjs";
+import { publicResponse, rowsOf, translateBody, upstreamPath } from "./branch-state.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -99,4 +99,11 @@ export async function hermesStatus(config) {
   const capabilities = {};
   for (const [name, value] of Object.entries(features)) if (typeof value === "boolean") capabilities[name] = value;
   return { reachable: true, authorized: true, ...state, supportedVersions: supportedList, capabilities };
+}
+
+// Single trim-aware accessor for session message history (raw: true only for internal trim/fork).
+export async function readSessionMessages(config, sessionId, { order = "", raw = false } = {}) {
+  const q = order ? "?order=" + encodeURIComponent(order) : "";
+  const res = await hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(sessionId) + "/messages" + q, undefined, 20000, raw);
+  return { status: res.status, data: res.data, messages: res.status === 200 ? rowsOf(res.data) : [] };
 }

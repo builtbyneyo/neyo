@@ -1,4 +1,4 @@
-import { mapSpeechError, playAudio, finishRecording, stopStream, postTranscribe, postSpeak, preferredMimeType } from "./speech-common.js";
+import { stopStream, preferredMimeType, blobToDataUrl, mapSpeechError, postTranscribe, finishRecording, unlockSharedAudio, stopSharedAudio, speakChunked } from "./speech-common.js";
 
 export function createLiveVoice({ flow, requestMic, invalidateCapture, nextCapture, currentCapture, stopOtherAudio }) {
   // Live voice state
@@ -26,10 +26,8 @@ export function createLiveVoice({ flow, requestMic, invalidateCapture, nextCaptu
     }
     liveRecorder = null;
     liveChunks = [];
-    if (activeAudio) {
-      try { activeAudio.pause(); activeAudio.src = ""; } catch {}
-      activeAudio = null;
-    }
+    stopSharedAudio();
+    activeAudio = null;
     stopStream(liveStream);
     liveStream = null;
     if (liveAudioCtx) {
@@ -91,6 +89,7 @@ export function createLiveVoice({ flow, requestMic, invalidateCapture, nextCaptu
 
     const startedAt = Date.now();
     let sawSpeech = false;
+    let speechStartedAt = 0;
     let lastSpeechAt = 0;
     const buf = liveAnalyser ? new Uint8Array(liveAnalyser.frequencyBinCount) : null;
 
@@ -119,11 +118,12 @@ export function createLiveVoice({ flow, requestMic, invalidateCapture, nextCaptu
       }
       const now = Date.now();
       if (rms > 0.015) {
+        if (!sawSpeech) speechStartedAt = now;
         sawSpeech = true;
         lastSpeechAt = now;
       }
       const quietEnough = sawSpeech && now - lastSpeechAt >= 850;
-      const maxWindow = sawSpeech && now - startedAt >= 9000;
+      const maxWindow = sawSpeech && now - speechStartedAt >= 60000;
       if (!quietEnough && !maxWindow) return;
 
       clearInterval(liveVadTimer);
@@ -187,12 +187,7 @@ export function createLiveVoice({ flow, requestMic, invalidateCapture, nextCaptu
     }
 
     try {
-      const dataUrl = await postSpeak(replyText, ac.signal);
-      if (ac.signal.aborted || !liveActive || token !== liveRunToken) return;
-      const audio = new Audio(dataUrl);
-      activeAudio = audio;
-      await playAudio(audio, ac.signal, () => window.neyoVoice?.setState({ status: "speaking" }));
-      activeAudio = null;
+      await speakChunked(replyText, ac.signal, () => window.neyoVoice?.setState({ status: "speaking" }));
     } catch (err) {
       if (ac.signal.aborted || !liveActive || token !== liveRunToken) return;
       releaseLiveResources();
@@ -212,6 +207,11 @@ export function createLiveVoice({ flow, requestMic, invalidateCapture, nextCaptu
     liveActive = true;
     liveMuted = false;
     liveIgnoringMic = false;
+    unlockSharedAudio();
+    const ACtx = window.AudioContext || window.webkitAudioContext;
+    if (ACtx) {
+      try { liveAudioCtx = new ACtx(); if (liveAudioCtx.state === "suspended") liveAudioCtx.resume().catch(() => {}); } catch {}
+    }
     window.neyoVoice?.open({ status: "connecting" });
 
     let stream;
@@ -235,9 +235,11 @@ export function createLiveVoice({ flow, requestMic, invalidateCapture, nextCaptu
           if (liveActive && liveStream === stream) failLive("DisconnectError");
         });
       }
-      const ACtx = window.AudioContext || window.webkitAudioContext;
-      if (!ACtx) throw new Error("audio_unavailable");
-      liveAudioCtx = new ACtx();
+      const ACtx2 = window.AudioContext || window.webkitAudioContext;
+      if (!liveAudioCtx) {
+        if (!ACtx2) throw new Error("audio_unavailable");
+        liveAudioCtx = new ACtx2();
+      }
       const src = liveAudioCtx.createMediaStreamSource(stream);
       liveAnalyser = liveAudioCtx.createAnalyser();
       liveAnalyser.fftSize = 256;

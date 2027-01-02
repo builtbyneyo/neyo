@@ -33,7 +33,7 @@ const newChatBtn = document.querySelector("#new-chat");
 const modelPicker = initModelPicker({ pill: modelPill, label: activeModelEl, shortModelName });
 initSettings({ modelPicker });
 initVoice();
-const shell = initShell({ onSubmit: () => flow.handleSubmit() });
+const shell = initShell({ onSubmit: () => { if (!document.querySelector("#composer")?.dataset.dictation) flow.handleSubmit(); } });
 const attachments = initAttachments({
   getSessionId: () => currentSessionId,
   onChange: () => shell.syncComposer(),

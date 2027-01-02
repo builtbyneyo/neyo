@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { hermesJson } from "./hermes.mjs";
+import { hermesJson, readSessionMessages } from "./hermes.mjs";
 import { webappConfigured, webappRpc } from "./webapp.mjs";
-import { setBranchState, upstreamMessageId } from "./branch-state.mjs";
+import { pendingBranch, setBranchState, upstreamMessageId } from "./branch-state.mjs";
 
 export async function mutateSession(config, sessionId, operation, payload = {}) {
   if (!webappConfigured(config)) return { ok: false, error: "webapp_unavailable" };
@@ -36,15 +36,26 @@ export async function uniqueBranchTitle(config, baseTitle) {
 
 export async function forkBranch(config, sessionId, requestedMessageId) {
   const messageId = upstreamMessageId(config, sessionId, requestedMessageId);
-  const msgRes = await hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(sessionId) + "/messages?order=oldest");
-  if (msgRes.status !== 200) return { ok: false, status: msgRes.status, error: "session_not_found" };
-  const messages = Array.isArray(msgRes.data?.data) ? msgRes.data.data : Array.isArray(msgRes.data?.messages) ? msgRes.data.messages : [];
-  let cutIndex = messages.length;
+  const visRes = await readSessionMessages(config, sessionId, { order: "oldest" });
+  if (visRes.status !== 200) return { ok: false, status: visRes.status, error: "session_not_found" };
+  const visible = visRes.messages;
+  let cutIndex = visible.length;
   if (messageId !== null) {
-    const start = messages.findIndex((row) => Number(row.id) === Number(messageId));
+    const start = visible.findIndex((row) => Number(row.id) === Number(messageId));
     if (start < 0) return { ok: false, status: 404, error: "message_not_found" };
     cutIndex = start + 1;
   }
+  const keptVisible = visible.slice(0, cutIndex);
+  const keptVisibleIds = new Set(keptVisible.map((m) => Number(m.id)));
+  const parentPending = pendingBranch(config, sessionId);
+  const rawParent = parentPending
+    ? (await readSessionMessages(config, sessionId, { order: "oldest", raw: true })).messages
+    : visible;
+  const keptPositions = [];
+  for (let i = 0; i < rawParent.length; i++) {
+    if (keptVisibleIds.has(Number(rawParent[i]?.id))) keptPositions.push(i);
+  }
+  const needsTrim = keptPositions.length < rawParent.length;
   const meta = await hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(sessionId));
   const title = await uniqueBranchTitle(config, meta.data?.session?.title || meta.data?.title || "Chat");
   const forked = await hermesJson(config, "POST", "/api/sessions/" + encodeURIComponent(sessionId) + "/fork", { title });
@@ -52,24 +63,24 @@ export async function forkBranch(config, sessionId, requestedMessageId) {
   if ((forked.status !== 200 && forked.status !== 201) || !newId) {
     return { ok: false, status: forked.status || 502, error: forked.data?.error?.code || "branch_failed" };
   }
-  const userCount = messages.slice(0, cutIndex).filter((r) => r && r.role === "user").length;
-  const tailVisible = messages.slice(cutIndex).filter((r) => r && r.id && (r.role === "user" || r.role === "assistant"));
-  if (tailVisible.length === 0) return { ok: true, sessionId: newId, title, trimmed: true, userCount };
+  const userCount = keptVisible.filter((r) => r && r.role === "user").length;
+  if (!needsTrim) return { ok: true, sessionId: newId, title, trimmed: true, userCount };
 
-  const fMsgsRes = await hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(newId) + "/messages?order=oldest");
-  const fMsgs = Array.isArray(fMsgsRes.data?.data) ? fMsgsRes.data.data : Array.isArray(fMsgsRes.data?.messages) ? fMsgsRes.data.messages : [];
-  const fTail = fMsgs.slice(cutIndex).filter((r) => r && r.id && (r.role === "user" || r.role === "assistant"));
+  const fMsgsRes = await readSessionMessages(config, newId, { order: "oldest", raw: true });
+  const fMsgs = fMsgsRes.messages;
+  const keptPosSet = new Set(keptPositions);
+  const fKept = fMsgs.filter((_, i) => keptPosSet.has(i));
+  const fTail = fMsgs.filter((r, i) => !keptPosSet.has(i) && r && r.id && (r.role === "user" || r.role === "assistant"));
   const targetRow = fTail.find((r) => r.role === "user") || fTail[0];
   if (!targetRow || !targetRow.id) {
     await hermesJson(config, "DELETE", "/api/sessions/" + encodeURIComponent(newId)).catch(() => {});
     return { ok: false, status: 502, error: "branch_trim_target_missing" };
   }
-  const kept = fMsgs.slice(0, cutIndex);
-  const last = [...kept].reverse().find((m) => m.role === "user" || m.role === "assistant");
+  const last = [...fKept].reverse().find((m) => m.role === "user" || m.role === "assistant");
   try {
     setBranchState(config, newId, {
       parent: sessionId,
-      kept: kept.map((m) => Number(m.id)),
+      kept: fKept.map((m) => Number(m.id)),
       target: Number(targetRow.id),
       preview: typeof last?.content === "string" ? last.content.slice(0, 160) : "",
     });
@@ -79,7 +90,6 @@ export async function forkBranch(config, sessionId, requestedMessageId) {
   }
   return { ok: true, sessionId: newId, title, trimmed: true, userCount };
 }
-
 export async function fallbackSearch(config, q, SESSION_ID) {
   const list = await hermesJson(config, "GET", "/api/sessions?limit=100");
   if (list.status !== 200) return list;
@@ -94,8 +104,8 @@ export async function fallbackSearch(config, q, SESSION_ID) {
       continue;
     }
     if (!SESSION_ID.test(id)) continue;
-    const msgs = await hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(id) + "/messages");
-    const arr = Array.isArray(msgs.data?.data) ? msgs.data.data : Array.isArray(msgs.data?.messages) ? msgs.data.messages : [];
+    const msgs = await readSessionMessages(config, id);
+    const arr = msgs.messages;
     const hit = arr.find((m) => String(m.content || "").toLowerCase().includes(needle));
     if (hit) {
       const content = String(hit.content || "");

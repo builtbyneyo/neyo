@@ -70,6 +70,7 @@ function finish(turn, status) {
   if (turn.done) return;
   flushHeld(turn);
   turn.done = true;
+  turn.resolveRunId?.();
   turn.status = status;
   turn.endedAt = Date.now();
   for (const listener of turn.listeners) listener(null);
@@ -228,7 +229,7 @@ async function runTurnSteps(config, store, turn, input) {
     const onFrame = (event, raw) => {
       let data = {};
       try { data = publicData(config, JSON.parse(redact(config, raw))); } catch { return; }
-      if (typeof data.run_id === "string") turn.runId = data.run_id;
+      if (typeof data.run_id === "string") { turn.runId = data.run_id; turn.resolveRunId?.(); if (turn.stopped && !turn.stopSent) { turn.stopSent = true; turn.stopPromise = hermesJson(config, "POST", "/v1/runs/" + encodeURIComponent(turn.runId) + "/stop", {}).catch(() => null); } }
       if (event === "done") return;
       if (event.startsWith("run.") && event !== "run.started") terminal = event.slice(4);
       push(turn, event, data);
@@ -309,11 +310,12 @@ async function startTurnBody(config, store, input) {
   input.newSession = !input.sessionId;
   const turn = {
     id: input.turnId, sessionId: input.sessionId || null, message: input.message, model: input.model || "",
-    runId: null, controller: new AbortController(), status: "running", seq: 0, events: [], listeners: new Set(), done: false, stopped: false,
+    runId: null, controller: new AbortController(), status: "running", seq: 0, events: [], listeners: new Set(), done: false, stopped: false, stopSent: false,
     createdAt: Date.now(), endedAt: 0, error: null,
     secrets: secretList(config),
   };
   turn.redactor = createStreamRedactor(turn.secrets);
+  turn.runIdReady = new Promise((resolve) => { turn.resolveRunId = resolve; });
   store.turns.set(turn.id, turn);
   if (turn.sessionId) store.bySession.set(turn.sessionId, turn.id);
   if (input.releaseSession) input.releaseSession();
@@ -323,10 +325,15 @@ async function startTurnBody(config, store, input) {
 
 export async function stopTurn(config, turn) {
   turn.stopped = true;
+  if (!turn.runId && !turn.done && turn.runIdReady) {
+    await Promise.race([turn.runIdReady, new Promise((r) => setTimeout(r, 1500))]);
+  }
   if (!turn.runId) {
     turn.controller.abort();
     return { status: 202, body: { status: "stopping" } };
   }
+  if (turn.stopSent) { if (turn.stopPromise) await turn.stopPromise; return { status: 200, body: { status: "stopping", runId: turn.runId } }; }
+  turn.stopSent = true;
   const result = await hermesJson(config, "POST", "/v1/runs/" + encodeURIComponent(turn.runId) + "/stop", {});
   return { status: result.status === 200 ? 200 : result.status, body: { status: result.data?.status || "stopping", runId: turn.runId } };
 }

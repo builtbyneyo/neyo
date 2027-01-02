@@ -359,9 +359,14 @@ export function createTurnFlow(ctx) {
     ctx.showRecovery("");
   }
   async function stopResponse() {
-    if (!ctx.activeTurn) return;
+    const turnId = ctx.activeTurn?.turnId;
+    if (!turnId) return;
     try {
-      await fetch("/api/chat/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turnId: ctx.activeTurn.turnId }) });
+      for (let i = 0; i < 40; i++) {
+        const res = await fetch("/api/chat/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turnId }) });
+        if (res.status !== 404 || ctx.activeTurn?.turnId !== turnId) return;
+        await new Promise((r) => setTimeout(r, 50));
+      }
     } catch {
       ctx.showError("Could not stop the response.");
     }
