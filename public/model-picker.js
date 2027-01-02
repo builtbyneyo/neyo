@@ -56,7 +56,7 @@ export function initModelPicker({ pill, label, shortModelName }) {
   function applyLabel() {
     const text = shortModelName(current);
     if (label) label.textContent = text || "Model";
-    pill.hidden = !text && models.length != 0;
+    pill.hidden = !text && models.length !== 0;
     pill.title = current || "";
   }
 
@@ -89,12 +89,14 @@ export function initModelPicker({ pill, label, shortModelName }) {
     const handle = document.createElement("div");
     handle.className = "model-picker-handle";
     handle.setAttribute("aria-hidden", "true");
-    menu.appendChild(handle);
+    const list = document.createElement("div");
+    list.className = "model-picker-list";
+    menu.append(handle, list);
     if (!models.length) {
       const empty = document.createElement("p");
       empty.className = "model-picker-empty";
       empty.textContent = "No models available";
-      menu.appendChild(empty);
+      list.appendChild(empty);
       return;
     }
     for (const row of models) {
@@ -121,7 +123,7 @@ export function initModelPicker({ pill, label, shortModelName }) {
       button.setAttribute("aria-checked", checked ? "true" : "false");
       if (checked) button.appendChild(checkIcon());
       button.addEventListener("click", () => select(row.id));
-      menu.appendChild(button);
+      list.appendChild(button);
     }
   }
 
@@ -135,6 +137,8 @@ export function initModelPicker({ pill, label, shortModelName }) {
       menu.style.bottom = "";
       return;
     }
+    menu.style.top = "0px";
+    menu.style.left = "0px";
     const rect = pill.getBoundingClientRect();
     const width = menu.offsetWidth;
     const height = menu.offsetHeight;
