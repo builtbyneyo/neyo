@@ -4,6 +4,7 @@ import { initBotSettings } from "./bot-settings.js";
 let profile = "default";
 let profileName = "Neyo";
 let memorySeq = 0;
+let detailAnchor = null;
 
 export function content() {
   return document.querySelector(".settings-content");
@@ -43,7 +44,7 @@ function ensureMemoryNav() {
   item.type = "button";
   item.className = "settings-nav-item";
   item.dataset.section = "memory";
-  item.textContent = "Memory";
+  item.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a2 2 0 0 1 2 2v16l-8-4-8 4V5a2 2 0 0 1 2-2z"/></svg><span>Memory</span>';
   item.addEventListener("click", () => {
 
     const active = document.documentElement.dataset.bot || "default";
@@ -62,6 +63,8 @@ function ensureMemoryNav() {
 export function showDetail(label, section) {
   const layer = document.querySelector("#settings-layer");
   if (!layer) return;
+  detailAnchor = { label, section, pane: content() };
+  if (detailAnchor.pane) detailAnchor.pane.dataset.botPage = "true";
   const mobile = window.innerWidth <= 768;
   layer.dataset.page = "detail";
   const pane = content();
@@ -259,6 +262,14 @@ export function rememberBotSettingsOpening() {
 }
 
 export function initMemorySettings() {
+  document.addEventListener("neyo:settings-resize", (event) => {
+    const pane = content();
+    if (!detailAnchor || pane?.dataset.botPage !== "true") return;
+    event.preventDefault();
+    event.detail();
+    ensureMemoryNav();
+    showDetail(detailAnchor.label, detailAnchor.section);
+  });
   const observer = new MutationObserver(() => ensureMemoryNav());
   observer.observe(document.body, { childList: true, subtree: true });
   initBotSettings();

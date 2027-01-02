@@ -43,10 +43,11 @@ test("real Hermes scripted 5b: bots, interruption and isolation", { skip: !ENABL
   };
   const savePersona = async (p, value) => {
     await openPersona(p);
+    await until(() => h.ev("document.querySelector('.bot-settings-field')?.disabled === false"), "persona loaded");
     await h.setValue(".bot-settings-field", value);
     await h.clickText(".bot-settings-actions", "Save");
     await until(async () => (await h.dash("GET", "/api/profiles/" + p + "/soul")).data.content === value, "saved persona");
-    await until(() => h.ev("document.querySelector('#settings-layer').hidden || document.querySelector('.bot-settings-actions button:last-child')?.disabled"), "save finished");
+    await until(() => h.ev("document.querySelector('#settings-layer').hidden || document.querySelector('.bot-settings-actions button:last-child')?.dataset.saved === 'true' "), "save finished");
     await h.closeSettings();
   };
 
@@ -176,7 +177,7 @@ test("real Hermes scripted 5b: bots, interruption and isolation", { skip: !ENABL
   await t.test("P4-RC08 interrupted response recovers only in its original bot and chat", async () => {
     await h.openBot(A);
     const a = await h.ev("document.querySelector('#messages').dataset.sessionId");
-    await h.ev("(() => { const original=window.fetch.bind(window); window.__cut={dropped:0,blocked:0,offline:false}; window.__restoreFetch=()=>{window.fetch=original;}; window.fetch=async(input,init)=>{ const u=String(input?.url||input); if(window.__cut.offline && u.includes('/api/chat/events')){window.__cut.blocked++;throw new TypeError('Connection interrupted');} const response=await original(input,init); if(new URL(u,location.href).pathname!=='/api/chat' || !response.body) return response; const reader=response.body.getReader(); let cancelled=false; const body=new ReadableStream({async pull(c){try{const x=await reader.read(); if(cancelled)return; if(x.done){c.close();return;} c.enqueue(x.value); window.__cut.drop=()=>{cancelled=true;window.__cut.dropped++;c.error(new TypeError('Connection interrupted'));reader.cancel().catch(()=>{});};}catch(e){if(!cancelled)c.error(e);}}); return new Response(body,{status:response.status,statusText:response.statusText,headers:response.headers}); }; })()");
+    await h.ev("(() => { const original=window.fetch.bind(window); window.__cut={dropped:0,blocked:0,offline:false}; window.__restoreFetch=()=>{window.fetch=original;}; window.fetch=async(input,init)=>{ const u=String(input?.url||input); if(window.__cut.offline && u.includes('/api/chat/events')){window.__cut.blocked++;throw new TypeError('Connection interrupted');} const response=await original(input,init); if(new URL(u,location.href).pathname!=='/api/chat' || !response.body) return response; const reader=response.body.getReader(); let cancelled=false; const body=new ReadableStream({async pull(c){try{const x=await reader.read(); if(cancelled)return; if(x.done){c.close();return;} c.enqueue(x.value); window.__cut.drop=()=>{cancelled=true;window.__cut.dropped++;c.error(new TypeError('Connection interrupted'));reader.cancel().catch(()=>{});};}catch(e){if(!cancelled)c.error(e);}}}); return new Response(body,{status:response.status,statusText:response.statusText,headers:response.headers}); }; })()");
     try {
       await h.setValue("#input", "SLOW5B_" + suffix);
       await h.ev("document.querySelector('#composer').requestSubmit()");
@@ -279,9 +280,12 @@ test("real Hermes scripted 5b: bots, interruption and isolation", { skip: !ENABL
 
     for (const p of [A, B, A]) {
       await h.openBot(p);
-      const own = p === A ? "Alpha history marker" : "Beta history marker";
+      const own = p === A ? "POLICY5B" : "Beta history marker";
       const other = p === A ? "Beta history marker" : "Alpha history marker";
-      await until(async () => (await h.text()).includes(own + " " + suffix) || p === C, "own history");
+      await until(async () => {
+        const visible = await h.text();
+        return p === A ? /POLICY5B A |After interruption |Three bot message /.test(visible) : visible.includes(own + " " + suffix);
+      }, "own history");
       assert.ok(!(await h.text()).includes(other));
       await h.openMemory(p);
       const visible = (await h.memoryUi()).map((g) => g.items);

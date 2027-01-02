@@ -189,7 +189,10 @@ function openCreateDialog(trigger) {
   document.querySelector("#chat-dialog-desc").hidden = true;
   els.input.focus();
   let saving = false;
+  const clearError = () => { if (!saving) els.err.hidden = true; };
+  els.input.addEventListener("input", clearError);
   const close = () => {
+    els.input.removeEventListener("input", clearError);
     els.backdrop.hidden = true;
     els.confirm.disabled = false;
     els.confirm.removeEventListener("click", submit);

@@ -93,15 +93,18 @@ function renderBotSettings(bot) {
   actions.append(cancel, save);
   pane.append(heading, label, error, actions);
   let original = "";
+  area.disabled = true;
   fetchJson("/api/bots/" + encodeURIComponent(bot.id) + "/soul").then((data) => {
     original = data.content || "";
     area.value = original;
+    area.disabled = false;
+    if (document.activeElement === document.querySelector("#settings-layer .settings-dialog")) area.focus();
   }).catch(() => {
     error.hidden = false;
     error.textContent = "Couldn't load personality and instructions.";
   });
   botDirty = false;
-  area.addEventListener("input", () => { botDirty = area.value !== original; save.disabled = area.value === original; });
+  area.addEventListener("input", () => { delete save.dataset.saved; botDirty = area.value !== original; save.disabled = area.value === original; });
   cancel.addEventListener("click", async () => {
     if (botDirty && !(await confirmDiscard())) return;
     botDirty = false;
@@ -118,6 +121,7 @@ function renderBotSettings(bot) {
       original = saved.content ?? area.value;
       botDirty = false;
       area.value = original;
+      save.dataset.saved = "true";
       showToast("Saved");
     } catch (err) {
       save.disabled = false;

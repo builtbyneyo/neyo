@@ -59,7 +59,10 @@ export async function readPending(config, profile) {
 
 function pendingText(item) {
   const ops = Array.isArray(item.operations) ? item.operations : [];
-  const parts = ops.map((op) => String(op?.content || op?.text || op?.new_text || op?.summary || "")).filter(Boolean);
+  const parts = ops.map((op) => {
+    if (op?.action === "remove") return String(op.before || "");
+    return String(op?.after || op?.content || op?.text || op?.new_text || op?.summary || "");
+  }).filter(Boolean);
   return parts.join("\n") || String(item.summary || "");
 }
 

@@ -82,7 +82,7 @@ test("real Hermes scripted 5b: populated memory and pending writes", { skip: !EN
     await h.openBot(A);
     await until(() => h.ev("document.querySelectorAll('#messages .memory-write-card[data-state=pending]').length === 4"), "four pending cards");
     const card = (id) => '#messages .memory-write-card[data-pending-id="' + id + '"]';
-    assert.match(await h.text(card(ids.APPROVE)), new RegExp("Memory APPROVE one" + suffix));
+    assert.equal(await h.text(card(ids.APPROVE) + " .agent-card-desc"), "Memory APPROVE one" + suffix);
     await h.ev("document.querySelector(" + J(card(ids.APPROVE)) + ").scrollIntoView({block:'center'})");
     await h.viewport(1920, 1072, "dark");
     await h.capture("5b-chat-pending-desktop");
@@ -105,8 +105,10 @@ test("real Hermes scripted 5b: populated memory and pending writes", { skip: !EN
     await h.viewport(1920, 1072, "light");
     await h.capture("5b-memory-desktop");
     await h.viewport(390, 844, "light");
+    await until(() => h.ev("document.querySelector('#settings-layer .settings-title')?.textContent === 'Memory' && document.querySelectorAll('.memory-pending-item').length === 2"), "mobile memory remains after resize");
     await h.capture("5b-memory-mobile");
     await h.viewport(1920, 1072, "dark");
+    await until(() => h.ev("document.querySelector('.settings-content .settings-heading')?.textContent === 'Memory' && document.querySelectorAll('.memory-pending-item').length === 2"), "desktop memory remains after resize");
     for (const [word, action] of [["SETTINGS", "Approve"], ["REJECT", "Discard"]]) {
       await until(async () => {
         const exists = (await h.pending(A)).some((i) => String(i.id) === ids[word]);

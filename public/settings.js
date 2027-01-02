@@ -292,7 +292,7 @@ export function initSettings({ modelPicker }) {
     back.hidden = !(mobile && page === "detail");
     close.hidden = !mobile;
     renderNav();
-    content.replaceChildren(panel());
+    content.replaceChildren(panel()); delete content.dataset.botPage;
     content.hidden = mobile && page === "main";
     nav.hidden = mobile && page === "detail";
   }
@@ -390,7 +390,7 @@ export function initSettings({ modelPicker }) {
     event.preventDefault();
     escapeSettings();
   });
-  window.addEventListener("resize", () => { if (!layer.hidden) render(); });
+  window.addEventListener("resize", () => { if (!layer.hidden && document.dispatchEvent(new CustomEvent("neyo:settings-resize", { cancelable: true, detail: () => { page = "detail"; renderNav(); } }))) render(); });
 
   const menuSettings = document.querySelector("#menu-settings");
   if (menuSettings) {

@@ -161,7 +161,6 @@ export async function setupBots(t, prefix) {
     const sel = '.bot-row[data-bot="' + p + '"] .bot-open';
     if (!(await ev("Boolean(document.querySelector(" + J(sel) + "))")) && await ev("!document.querySelector('#bots-toggle').hidden")) await h.click("#bots-toggle");
     const before = await h.ev("document.documentElement.dataset.bot");
-    await ev("document.querySelector('#messages').dataset.testOpening='1'");
     await h.click(sel);
     await until(() => ev("document.documentElement.dataset.bot === " + J(p)), "active bot " + p);
     const own = (await h.dash("GET", "/api/profiles/sessions?profile=" + p + "&limit=100&order=recent")).data.sessions || [];

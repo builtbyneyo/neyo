@@ -35,6 +35,13 @@ export function storedToolFailed(name, result) {
 function toolText(content) {
   const text = String(content || "");
   if (document.documentElement.dataset.toolDetail === "detailed") return text.trim();
+  if (text.startsWith("{")) {
+    try {
+      const result = JSON.parse(text);
+      if (result?.staged === true && result.pending_id) return "Waiting for approval";
+      if (typeof result?.target === "string" && result.success === true && typeof result.message === "string") return result.message.slice(0, 160);
+    } catch {}
+  }
   return text.replace(/\s+/g, " ").slice(0, 160);
 }
 
