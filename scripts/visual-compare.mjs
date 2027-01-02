@@ -95,6 +95,26 @@ const screens = [
   { name: "iphone-dark-settings-connection", w: 390, h: 844, theme: "dark", settings: "connection" },
   { name: "iphone-light-settings-about", w: 390, h: 844, theme: "light", settings: "about" },
   { name: "iphone-dark-settings-about", w: 390, h: 844, theme: "dark", settings: "about" },
+  { name: "desktop-light-voice-connecting", w: 1920, h: 1072, theme: "light", chat: "code-desktop", voice: "connecting" },
+  { name: "desktop-dark-voice-connecting", w: 1920, h: 1072, theme: "dark", chat: "code-desktop", voice: "connecting" },
+  { name: "iphone-light-voice-connecting", w: 390, h: 844, theme: "light", chat: "code-phone", voice: "connecting" },
+  { name: "iphone-dark-voice-connecting", w: 390, h: 844, theme: "dark", chat: "code-phone", voice: "connecting" },
+  { name: "desktop-light-voice-listening", w: 1920, h: 1072, theme: "light", chat: "code-desktop", voice: "listening" },
+  { name: "desktop-dark-voice-listening", w: 1920, h: 1072, theme: "dark", chat: "code-desktop", voice: "listening" },
+  { name: "iphone-light-voice-listening", w: 390, h: 844, theme: "light", chat: "code-phone", voice: "listening" },
+  { name: "iphone-dark-voice-listening", w: 390, h: 844, theme: "dark", chat: "code-phone", voice: "listening" },
+  { name: "desktop-light-voice-speaking", w: 1920, h: 1072, theme: "light", chat: "code-desktop", voice: "speaking" },
+  { name: "desktop-dark-voice-speaking", w: 1920, h: 1072, theme: "dark", chat: "code-desktop", voice: "speaking" },
+  { name: "iphone-light-voice-speaking", w: 390, h: 844, theme: "light", chat: "code-phone", voice: "speaking" },
+  { name: "iphone-dark-voice-speaking", w: 390, h: 844, theme: "dark", chat: "code-phone", voice: "speaking" },
+  { name: "desktop-light-voice-muted", w: 1920, h: 1072, theme: "light", chat: "code-desktop", voice: "muted" },
+  { name: "desktop-dark-voice-muted", w: 1920, h: 1072, theme: "dark", chat: "code-desktop", voice: "muted" },
+  { name: "iphone-light-voice-muted", w: 390, h: 844, theme: "light", chat: "code-phone", voice: "muted" },
+  { name: "iphone-dark-voice-muted", w: 390, h: 844, theme: "dark", chat: "code-phone", voice: "muted" },
+  { name: "desktop-light-voice-error", w: 1920, h: 1072, theme: "light", chat: "code-desktop", voice: "error" },
+  { name: "desktop-dark-voice-error", w: 1920, h: 1072, theme: "dark", chat: "code-desktop", voice: "error" },
+  { name: "iphone-light-voice-error", w: 390, h: 844, theme: "light", chat: "code-phone", voice: "error" },
+  { name: "iphone-dark-voice-error", w: 390, h: 844, theme: "dark", chat: "code-phone", voice: "error" },
 ];
 
 const crcTable = new Uint32Array(256);
@@ -258,6 +278,11 @@ async function run() {
         if (${Boolean(s.drawer)}) document.querySelector("#sidebar-expand")?.click();
         if (${Boolean(s.account)}) document.querySelector("#account-btn")?.click();
         if (${Boolean(s.picker)}) document.querySelector("#model-pill")?.click();
+        if (${JSON.stringify(s.voice || "")}) {
+          document.querySelector("#voice-btn")?.click();
+          window.neyoVoice?.setState({ status: ${JSON.stringify(s.voice || "")}, muted: ${JSON.stringify(s.voice || "")} === "muted" });
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        }
         if (${JSON.stringify(s.settings || "")}) {
           document.querySelector("#account-btn")?.click();
           document.querySelector("#menu-settings")?.click();

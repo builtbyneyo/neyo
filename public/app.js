@@ -4,6 +4,7 @@ import { initSidebar, loadSidebar, chatsAreExpanded, collapsedChatCount, updateC
 import { clearMessages, initChat, renderMessage, scrollMessagesToEnd, setChatTitle } from "./chat.js";
 import { initModelPicker, selectedModel } from "./model-picker.js";
 import { initSettings } from "./settings.js";
+import { initVoice } from "./voice.js";
 
 const statusDot = document.querySelector("#status-dot");
 const statusText = document.querySelector("#status-text");
@@ -18,6 +19,7 @@ const activeModelEl = document.querySelector("#active-model");
 const newChatBtn = document.querySelector("#new-chat");
 const modelPicker = initModelPicker({ pill: modelPill, label: activeModelEl, shortModelName });
 initSettings({ modelPicker });
+initVoice();
 
 let currentSessionId = null;
 let sessionList = [];

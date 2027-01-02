@@ -251,6 +251,96 @@ test("settings interactions and layout", { timeout: 60000 }, async (t) => {
         assert.deepEqual(found, [section], term);
       }
     });
+
+    async function setMode(mode) {
+      await ev((m) => { window.neyoVoice.close(); document.querySelector("#chat").dataset.mode = m; }, mode);
+    }
+
+    await t.test("voice waveform stays before mute at desktop and mobile widths", async () => {
+      const cases = [[1920, 1072, "thread"], [1024, 768, "thread"], [900, 700, "thread"], [769, 700, "thread"], [390, 844, "home"], [390, 844, "thread"], [375, 667, "thread"], [320, 568, "home"]];
+      for (const [width, height, mode] of cases) {
+        await viewport(width, height);
+        await setMode(mode);
+        for (const status of ["listening", "speaking"]) {
+          await sleep(50);
+          const r = await ev((st) => {
+            window.neyoVoice.open({ status: st });
+            const composer = document.querySelector("#composer").getBoundingClientRect();
+            const wave = document.querySelector("#voice-wave").getBoundingClientRect();
+            const mute = document.querySelector("#voice-mute").getBoundingClientRect();
+            const controls = document.querySelector("#voice-controls").getBoundingClientRect();
+            const plus = document.querySelector("#attach-btn").getBoundingClientRect();
+            return { left: wave.left - controls.left, width: wave.width, beforeMute: wave.right <= mute.left, inside: wave.left >= Math.max(composer.left, plus.right) && wave.right <= composer.right, clip: getComputedStyle(document.querySelector("#voice-wave")).overflow, };
+          }, status);
+          const label = width + " " + mode + " " + status + " " + JSON.stringify(r);
+          assert.ok(r.beforeMute && r.inside && r.width > 0, label);
+          assert.equal(r.clip, "hidden", label);
+          if (width === 1920) assert.deepEqual([r.left, r.width], [201, 465], label);
+          if (width === 390 && mode === "thread") assert.deepEqual([r.left, r.width], [203, 65], label);
+        }
+      }
+      await setMode("home");
+    });
+
+    await t.test("voice on home docks like chat and restores home on close", async () => {
+      for (const [width, height] of [[1920, 1072], [390, 844], [320, 568]]) {
+        await viewport(width, height);
+        await sleep(100);
+        const r = await ev(() => {
+          const chat = document.querySelector("#chat");
+          const composer = document.querySelector("#composer");
+          const rect = (el) => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
+          const shown = (el) => { const cs = getComputedStyle(el); return cs.display !== "none" && cs.visibility !== "hidden"; };
+          window.neyoVoice.close();
+          chat.dataset.mode = "thread";
+          const chatRect = rect(composer);
+          chat.dataset.mode = "home";
+          const before = rect(composer);
+          document.querySelector("#voice-btn").click();
+          const opened = { composer: rect(composer), header: shown(document.querySelector("#home-header")), suggestions: shown(document.querySelector("#suggestions")) };
+          window.neyoVoice.close();
+          const after = { composer: rect(composer), header: shown(document.querySelector("#home-header")), suggestions: shown(document.querySelector("#suggestions")) };
+          return { chatRect, before, opened, after };
+        });
+        assert.deepEqual(r.opened.composer, r.chatRect, width + " docked composer");
+        assert.equal(r.opened.header, false);
+        assert.equal(r.opened.suggestions, false);
+        assert.deepEqual(r.after.composer, r.before, width + " restored composer");
+        assert.equal(r.after.header, true);
+        assert.equal(r.after.suggestions, true);
+      }
+      await viewport(1920, 1072);
+    });
+
+    await t.test("escape closes overlays before closing voice", async () => {
+      const voiceOpen = () => ev(() => window.neyoVoice.getState().open);
+      await ev(() => { document.querySelector("#voice-btn").focus(); document.querySelector("#voice-btn").click(); });
+      await open();
+      await escape();
+      assert.equal((await state()).open, false);
+      assert.equal(await voiceOpen(), true);
+
+      await click("#account-btn");
+      await escape();
+      assert.equal((await state()).menuHidden, true);
+      assert.equal(await voiceOpen(), true);
+
+      await viewport(390, 844);
+      await until(() => ev(() => innerWidth === 390), "Viewport did not resize");
+      await ev(() => { document.querySelector("#app").dataset.drawer = "open"; });
+      await escape();
+      assert.equal(await ev(() => document.querySelector("#app").dataset.drawer), "closed");
+      assert.equal(await voiceOpen(), true);
+
+      await ev(() => { document.querySelector("#model-picker").hidden = false; });
+      await escape();
+      assert.equal(await voiceOpen(), true);
+      await ev(() => { document.querySelector("#model-picker").hidden = true; });
+
+      await escape();
+      assert.equal(await voiceOpen(), false);
+      await viewport(1920, 1072);
+    });
   } finally {
     if (ws?.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ id: 1000000, method: "Browser.close" }));
