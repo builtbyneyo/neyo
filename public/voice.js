@@ -14,8 +14,6 @@ const speakDots = [[26.5,-7.4],[11.1,-2],[35.1,-2],[34.6,0.4],[10.4,2.5],[47.7,2
 const phoneListen = [[15.8,1.4],[2.4,2.1],[37.9,4.6],[25.9,5.6],[12.9,6.1],[49.3,8.5],[37.2,9.6],[23.6,10.6],[1.4,17.9],[23.9,21.1],[11.1,22.5],[46.7,24.6],[34.8,26.1],[21.6,27.8],[-0.1,33.1],[9.4,38.6],[44.4,39.6],[32.4,41.6],[19.6,44.4]];
 const phoneSpeak = [[31.9,1.1],[44.6,1.8],[9.4,4.6],[21.7,5.6],[35.3,6.5],[-1.6,8.9],[11.2,10.1],[24.5,11.5],[46.4,17.6],[11.7,19.9],[23.9,21.1],[37.1,22.6],[1.1,24.6],[13.4,26.6],[26.9,28.6],[47.9,32.6],[13.9,34.1],[25.9,36.1],[38.9,38.6],[3.6,40],[15.4,42.1],[29.1,44.6]];
 const phoneSpeakDark = [[27.5,-4.3],[8.4,-2.4],[19.8,0],[36.4,2.2],[15.4,3.6],[47.4,9.6],[5.7,12.3],[1.1,14.5],[19.8,15],[6.8,18.2],[50.6,18.9],[37.8,20.2],[23.4,21.1],[42.9,24.1],[-1.4,28.4],[1.9,32.6],[47.4,33.6],[35.5,38.3],[18.2,39.1],[12.9,39.6],[16.4,45.8],[31.4,47.9]];
-const mutedLight = [[27.6,7.5],[20.3,9.2],[14.1,11],[36.1,15],[29.6,16.5],[23.3,17.8],[33.1,21.5],[30.6,26.5],[25.2,28.2],[31.8,32.7]];
-const phoneMutedLight = [[24.1,12.9],[20.1,14.9],[17.7,16.9],[28.4,18.1],[26.9,26.6]];
 const speakBars = [4,4,12,12,8,12,12,12,12,12,8,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,10,12,8,4,4,4,8,12,12,12,4];
 
 const labels = {
@@ -30,14 +28,12 @@ let open = false;
 let state = { status: "error", muted: false, transcript: "" };
 let returnFocus = null;
 
-function dotsSvg(points, faint) {
-  const op = faint ? ' opacity="0.35"' : "";
-  return points.map(([x, y]) => '<circle cx="' + x + '" cy="' + y + '" r="1.55"' + op + "/>").join("");
+function dotsSvg(points) {
+  return points.map(([x, y]) => '<circle cx="' + x + '" cy="' + y + '" r="1.55"/>').join("");
 }
 
-function squaresSvg(points, faint) {
-  const op = faint ? ' opacity="0.4"' : "";
-  return points.map(([x, y]) => '<rect x="' + (x - 1.3) + '" y="' + (y - 1.3) + '" width="2.6" height="2.6" rx="0.4"' + op + "/>").join("");
+function squaresSvg(points) {
+  return points.map(([x, y]) => '<rect x="' + (x - 1.3) + '" y="' + (y - 1.3) + '" width="2.6" height="2.6" rx="0.4"/>').join("");
 }
 
 function phoneLayout() {
@@ -58,11 +54,7 @@ function paintOrb(status) {
   const phone = phoneLayout();
   const dark = darkTheme();
   if (status === "muted") {
-    if (phone) {
-      orb.innerHTML = squaresSvg([[24.1, 22.1]]) + (dark ? "" : squaresSvg(phoneMutedLight, true));
-    } else {
-      orb.innerHTML = dotsSvg([[26.1, 21]]) + (dark ? "" : dotsSvg(mutedLight, true));
-    }
+    orb.innerHTML = phone ? squaresSvg([[24.1, 22.1]]) : dotsSvg([[26.1, 21]]);
     return;
   }
   const speaking = status === "speaking";
@@ -177,6 +169,8 @@ export function initVoice() {
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && open) {
+      const overlay = document.querySelector('#app[data-drawer="open"]') || [...document.querySelectorAll('#settings-layer, [role="menu"], [role="listbox"], [role="dialog"], [aria-modal="true"], dialog[open]')].some((node) => !node.hidden && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden");
+      if (overlay) return;
       event.preventDefault();
       event.stopPropagation();
       closeVoice();
