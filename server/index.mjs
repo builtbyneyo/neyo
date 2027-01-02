@@ -4,6 +4,9 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { listBots, localUser } from "./sidebar.mjs";
+import { handleApi } from "./routes.mjs";
+import { createTurnStore } from "./turns.mjs";
+import { createDefaults } from "./defaults.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const defaults = { host: "127.0.0.1", port: 8795, hermesBaseUrl: "http://127.0.0.1:8642", hermesApiKey: "" };
@@ -14,6 +17,7 @@ const sessionId = "[A-Za-z0-9_-]{1,200}";
 const allowlist = [
   ["GET", /^\/v1\/health$/],
   ["GET", /^\/v1\/models$/],
+  ["GET", /^\/v1\/capabilities$/],
   ["GET", /^\/api\/model\/options$/],
   ["GET", /^\/api\/sessions$/],
   ["POST", /^\/api\/sessions$/],
@@ -153,6 +157,8 @@ async function serveStatic(req, res, config, rawPath) {
 
 export function createNeyoServer(options = {}) {
   const config = loadConfig(options);
+  const turns = createTurnStore();
+  turns.defaults = createDefaults(options.dataDir || path.join(rootDir, "data"));
   return createServer((req, res) => {
     const url = new URL(req.url || "/", "http://localhost");
     let work;
@@ -164,6 +170,8 @@ export function createNeyoServer(options = {}) {
       work = Promise.resolve(req.method === "GET"
         ? sendJson(res, 200, { user: localUser(config), bots: listBots(config) })
         : sendJson(res, 405, { error: "method_not_allowed" }));
+    } else if (url.pathname.startsWith("/api/hermes/") || url.pathname.startsWith("/api/chat")) {
+      work = handleApi(req, res, config, turns, url);
     } else if (url.pathname === "/hermes" || url.pathname.startsWith("/hermes/")) {
       work = proxy(req, res, config, url.pathname, url.search);
     } else {

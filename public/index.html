@@ -73,12 +73,19 @@
         <span class="mode-label"><svg class="brand-mark" viewBox="0 0 512 512" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="14" d="M392.6 139.64 A179.5 179.5 0 1 1 194.7 86.61"/><circle fill="currentColor" cx="333.5" cy="88.5" r="15"/><path fill="currentColor" d="M163 156H201L317 310.7L317 156H349L349 356H311L195 200L195 356H163Z"/></svg><span>Neyo</span></span>
       </div>
     </header>
+    <div id="hermes-banner" role="status" hidden></div>
     <section id="chat" data-mode="home">
       <div id="home-header">
         <h1 id="home-heading">What's on the agenda today?</h1>
       </div>
       <div id="messages" aria-live="polite"></div>
       <p id="error" role="alert"></p>
+      <div id="recovery" role="alert" hidden>
+        <span id="recovery-text"></span>
+        <button id="retry-btn" type="button">Retry</button>
+        <button id="discard-btn" type="button">Discard</button>
+      </div>
+      <p id="token-usage" hidden></p>
       <button id="scroll-bottom" type="button" aria-label="Scroll to bottom" hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
       </button>
@@ -111,6 +118,9 @@
           </button>
           <button id="voice-btn" type="button" aria-label="Voice mode" aria-expanded="false" aria-controls="voice-controls">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 9v6M8 5v14M12 3v18M16 6v12M20 9v6"/></svg>
+          </button>
+          <button id="stop-btn" type="button" aria-label="Stop" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>
           </button>
           <button id="send-btn" type="submit" aria-label="Send" hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19L12 5M5 12l7-7 7 7"/></svg>

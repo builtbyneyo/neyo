@@ -87,7 +87,7 @@ export function clearMessages() {
   updateScrollButton();
 }
 
-export function renderMessage(role, content) {
+export function renderMessage(role, content, extra = {}) {
   if (!messagesEl) return;
   const text = textOf(content);
   if (!text.trim()) return;
@@ -106,6 +106,35 @@ export function renderMessage(role, content) {
     article.append(body, actionRow(text));
   }
   messagesEl.appendChild(article);
+  if (extra.reasoning) extra.thought?.(article, extra.reasoning);
+  return article;
+}
+
+// Renders stored Hermes rows. Tool results sit between assistant rows and are shown on the reply that follows them.
+export function renderHistory(rows, helpers) {
+  let steps = [];
+  let lastAssistant = null;
+  for (const msg of rows) {
+    if (msg.role === "tool") {
+      steps.push({ name: String(msg.tool_name || "tool"), result: textOf(msg.content) });
+      continue;
+    }
+    if (msg.role === "user") {
+      if (steps.length && lastAssistant) helpers.tools?.(lastAssistant, steps);
+      steps = [];
+      lastAssistant = null;
+      renderMessage("user", msg.content);
+      continue;
+    }
+    if (msg.role !== "assistant" || !textOf(msg.content).trim()) continue;
+    const article = renderMessage("assistant", msg.content, { reasoning: msg.reasoning || msg.reasoning_content || "", thought: helpers.thought });
+    if (steps.length && article) {
+      helpers.tools?.(article, steps);
+      steps = [];
+    }
+    lastAssistant = article || lastAssistant;
+  }
+  if (steps.length && lastAssistant) helpers.tools?.(lastAssistant, steps);
 }
 
 export function scrollMessagesToEnd() {

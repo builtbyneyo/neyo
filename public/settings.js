@@ -48,8 +48,23 @@ function el(tag, className, text) {
   return node;
 }
 
+const toolDetailKey = "neyo.toolDetail";
+export function readToolDetail() {
+  try {
+    const value = localStorage.getItem(toolDetailKey) || "normal";
+    return ["compact", "normal", "detailed"].includes(value) ? value : "normal";
+  } catch {
+    return "normal";
+  }
+}
+function writeToolDetail(value) {
+  try { localStorage.setItem(toolDetailKey, value); } catch {}
+  document.documentElement.dataset.toolDetail = value;
+}
+
 export function initSettings({ modelPicker }) {
   applyFlags();
+  document.documentElement.dataset.toolDetail = readToolDetail();
   const layer = el("div", "settings-layer");
   layer.hidden = true;
   layer.id = "settings-layer";
@@ -91,6 +106,15 @@ export function initSettings({ modelPicker }) {
   let query = "";
   let openMenu = null;
   let version = "";
+  let hermesAbout = "";
+  let defaultModel = "";
+  async function saveDefaultModel(id) {
+    try {
+      const response = await fetch("/api/chat/default-model", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: id }) });
+      if (response.ok) defaultModel = id;
+    } catch {}
+    render();
+  }
   let health = "";
 
   function phone() {
@@ -196,6 +220,13 @@ export function initSettings({ modelPicker }) {
       if (matches("Reduce motion") || matches("Appearance")) {
         group.append(row("Reduce motion", toggleControl(readFlag(reduceKey, false), (next) => writeFlag(reduceKey, next), "Reduce motion")));
       }
+      if (matches("Tool details") || matches("Appearance")) {
+        group.append(row("Tool details", selectControl(readToolDetail(), [
+          { value: "compact", label: "Compact" },
+          { value: "normal", label: "Normal" },
+          { value: "detailed", label: "Detailed" },
+        ], (value) => { writeToolDetail(value); render(); }, "Tool details"), "How much tool activity a reply shows."));
+      }
       if (matches("Show suggestions") || matches("Appearance")) {
         group.append(row("Show suggestions", toggleControl(readFlag(suggestKey, true), (next) => writeFlag(suggestKey, next), "Show suggestions"), "Starter prompts on new chats."));
       }
@@ -204,7 +235,7 @@ export function initSettings({ modelPicker }) {
       box.append(heading, el("p", "settings-section-label", "Model"));
       const ids = modelPicker.list();
       const current = modelPicker.current();
-      group.append(row("Default model", selectControl(current, ids.map((id) => ({ value: id, label: id })), (id) => modelPicker.choose(id), "Default model"), "Used for new messages."));
+      group.append(row("Default model", selectControl(defaultModel || current, ids.map((id) => ({ value: id, label: id })), (id) => saveDefaultModel(id), "Default model"), "Used for new chats."));
     } else if (section === "connection") {
       heading.textContent = "Connection";
       box.append(heading, el("p", "settings-section-label", "Hermes"));
@@ -213,6 +244,7 @@ export function initSettings({ modelPicker }) {
       heading.textContent = "About";
       box.append(heading, el("p", "settings-section-label", "About"));
       group.append(row("Version", el("span", "settings-value", version || "—")));
+      group.append(row("Hermes", el("span", "settings-value", hermesAbout || "—")));
       const link = el("a", "settings-link", "GitHub");
       link.href = repoUrl;
       link.target = "_blank";
@@ -273,13 +305,29 @@ export function initSettings({ modelPicker }) {
       health = "Hermes unavailable";
     }
     try {
+      const response = await fetch("/api/hermes/status");
+      const payload = await response.json();
+      hermesAbout = payload?.version ? "Hermes " + payload.version + (payload.supported ? "" : " (not supported)") : (payload?.message || "Hermes unavailable");
+    } catch {
+      hermesAbout = "Hermes unavailable";
+    }
+    try {
       const response = await fetch("/api/version");
       const payload = await response.json();
       version = typeof payload?.version === "string" ? payload.version : "";
     } catch {
       version = "";
     }
-    if (!layer.hidden && (section === "connection" || section === "about")) render();
+    let defaultChanged = false;
+    try {
+      const response = await fetch("/api/chat/default-model");
+      const payload = await response.json();
+      if (typeof payload?.model === "string" && payload.model !== defaultModel) {
+        defaultModel = payload.model;
+        defaultChanged = true;
+      }
+    } catch {}
+    if (!layer.hidden && (section === "connection" || section === "about" || (section === "model" && defaultChanged))) render();
   }
 
   function open() {

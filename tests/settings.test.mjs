@@ -237,14 +237,14 @@ test("settings interactions and layout", { timeout: 60000 }, async (t) => {
     });
 
     await t.test("search finds visible settings labels", async () => {
-      for (const [term, section] of [["Status", "connection"], ["Hermes", "connection"], ["Theme", "appearance"], ["Default model", "model"], ["Repository", "about"]]) {
+      for (const [term, expected] of [["Status", "connection"], ["Hermes", ["connection", "about"]], ["Theme", "appearance"], ["Default model", "model"], ["Repository", "about"]]) {
         const found = await ev((value) => {
           const search = document.querySelector(".settings-search");
           search.value = value;
           search.dispatchEvent(new Event("input"));
           return [...document.querySelectorAll(".settings-nav-item")].map((node) => node.dataset.section);
         }, term);
-        assert.deepEqual(found, [section], term);
+        assert.deepEqual(found, Array.isArray(expected) ? expected : [expected], term);
       }
     });
 

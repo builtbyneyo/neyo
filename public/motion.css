@@ -299,3 +299,10 @@ button:active {
   transition-duration: 0.01ms !important;
   transition-delay: 0s !important;
 }
+.thinking-mark { animation: thinking-pulse 1200ms ease-in-out infinite; }
+@keyframes thinking-pulse { 0%, 100% { opacity: 0.45; } 50% { opacity: 0.997; } }
+.live-reply .message-body { animation: stream-arrive 160ms ease-out; }
+@keyframes stream-arrive { from { opacity: 0.35; } to { opacity: 0.999; } }
+.message.settled { animation: reply-settle 130ms ease-out; }
+@keyframes reply-settle { from { opacity: 0.72; } to { opacity: 0.998; } }
+#stop-btn { transition: opacity 120ms ease, scale 90ms ease; }

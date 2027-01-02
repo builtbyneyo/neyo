@@ -1,5 +1,23 @@
 import { showMotion, hideMotion, isMotionOpen } from "./motion.js";
 const storageKey = "neyo.selectedModel";
+const effortKey = "neyo.reasoningEffort";
+// Levels Hermes 1.1.2 accepts in model_options.reasoning. Empty means the Hermes default.
+const EFFORTS = [["", "Default"], ["none", "None"], ["minimal", "Minimal"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"]];
+
+export function readEffort() {
+  try {
+    const value = localStorage.getItem(effortKey) || "";
+    return EFFORTS.some(([id]) => id === value) ? value : "";
+  } catch {
+    return "";
+  }
+}
+function writeEffort(value) {
+  try {
+    if (value) localStorage.setItem(effortKey, value);
+    else localStorage.removeItem(effortKey);
+  } catch {}
+}
 
 function modelId(value) {
   if (typeof value === "string") return value.trim();
@@ -98,7 +116,6 @@ export function initModelPicker({ pill, label, shortModelName }) {
       empty.className = "model-picker-empty";
       empty.textContent = "No models available";
       list.appendChild(empty);
-      return;
     }
     for (const row of models) {
       const button = document.createElement("button");
@@ -126,6 +143,24 @@ export function initModelPicker({ pill, label, shortModelName }) {
       button.addEventListener("click", () => select(row.id));
       list.appendChild(button);
     }
+    const effort = document.createElement("label");
+    effort.className = "model-effort";
+    const caption = document.createElement("span");
+    caption.textContent = "Reasoning effort";
+    const select = document.createElement("select");
+    select.id = "reasoning-effort";
+    select.setAttribute("aria-label", "Reasoning effort");
+    for (const [value, text] of EFFORTS) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = text;
+      select.appendChild(option);
+    }
+    select.value = readEffort();
+    select.addEventListener("change", () => writeEffort(select.value));
+    select.addEventListener("click", (event) => event.stopPropagation());
+    effort.append(caption, select);
+    menu.appendChild(effort);
   }
 
   function place() {
@@ -171,6 +206,7 @@ export function initModelPicker({ pill, label, shortModelName }) {
   function select(id) {
     current = id;
     writeStored(id);
+    document.dispatchEvent(new CustomEvent("neyo:model", { detail: id }));
     applyLabel();
     setOpen(false);
     pill.focus();
@@ -228,6 +264,9 @@ export function initModelPicker({ pill, label, shortModelName }) {
       current = id;
       writeStored(id);
       applyLabel();
+    },
+    effort() {
+      return readEffort();
     },
     setCatalog(payload) {
       reported = typeof payload?.model === "string" ? payload.model : "";
