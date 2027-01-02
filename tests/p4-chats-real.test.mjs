@@ -321,9 +321,26 @@ test("real Hermes restart recovery does not duplicate the stored user message", 
   const ctx = await bootNeyo();
   const created = [];
   t.after(async () => {
-    for (const id of created) await fetch(ctx.base + "/api/chat/sessions/" + encodeURIComponent(id), { method: "DELETE" }).catch(() => {});
-    ctx.app.close();
-    rmSync(ctx.dataDir, { recursive: true, force: true });
+    const failures = [];
+    try {
+      for (const id of created) {
+        let status = 0;
+        for (let attempt = 0; attempt < 20; attempt++) {
+          try {
+            const r = await fetch(ctx.base + "/api/chat/sessions/" + encodeURIComponent(id), { method: "DELETE" });
+            status = r.status;
+            await r.arrayBuffer();
+          } catch {}
+          if (status === 200 || status === 404) break;
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+        if (status !== 200 && status !== 404) failures.push(id + " (" + status + ")");
+      }
+    } finally {
+      ctx.app.close();
+      rmSync(ctx.dataDir, { recursive: true, force: true });
+    }
+    assert.deepEqual(failures, [], "restart test chats must be deleted");
   });
   const made = await ctx.call("/api/chat/sessions", { method: "POST", headers: json, body: JSON.stringify({ title: "Chunk2 restart " + Date.now() }) });
   const id = made.data?.session?.id || made.data?.session_id;
