@@ -9,6 +9,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
 import { createNeyoServer } from "../server/index.mjs";
+import { stubChatResponse, chatFixtures } from "./chat-screens.mjs";
+
+// Optional read-only export of an existing Hermes conversation, kept outside the repo.
+if (process.env.NEYO_HISTORY_JSON && existsSync(process.env.NEYO_HISTORY_JSON)) {
+  chatFixtures.history = JSON.parse(readFileSync(process.env.NEYO_HISTORY_JSON, "utf8"));
+}
 
 const chromePath = process.env.CHROME_PATH || [
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
@@ -45,6 +51,24 @@ const screens = [
   { name: "desktop-dark-account-menu", w: 1920, h: 1072, theme: "dark", account: true },
   { name: "iphone-light-account-menu", w: 390, h: 844, theme: "light", drawer: true, account: true },
   { name: "iphone-dark-account-menu", w: 390, h: 844, theme: "dark", drawer: true, account: true },
+  { name: "desktop-light-chat", w: 1920, h: 1072, theme: "light", chat: "code-desktop" },
+  { name: "desktop-dark-chat", w: 1920, h: 1072, theme: "dark", chat: "code-desktop" },
+  { name: "iphone-light-chat", w: 390, h: 844, theme: "light", chat: "code-phone" },
+  { name: "iphone-dark-chat", w: 390, h: 844, theme: "dark", chat: "code-phone" },
+  { name: "desktop-light-chat-table", w: 1920, h: 1072, theme: "light", chat: "table" },
+  { name: "desktop-dark-chat-table", w: 1920, h: 1072, theme: "dark", chat: "table" },
+  { name: "iphone-light-chat-table", w: 390, h: 844, theme: "light", chat: "table" },
+  { name: "iphone-dark-chat-table", w: 390, h: 844, theme: "dark", chat: "table" },
+  { name: "desktop-light-chat-markdown", w: 1920, h: 1072, theme: "light", chat: "markdown" },
+  { name: "desktop-dark-chat-markdown", w: 1920, h: 1072, theme: "dark", chat: "markdown" },
+  { name: "iphone-light-chat-markdown", w: 390, h: 844, theme: "light", chat: "markdown" },
+  { name: "iphone-dark-chat-markdown", w: 390, h: 844, theme: "dark", chat: "markdown" },
+  { name: "desktop-light-chat-long", w: 1920, h: 1072, theme: "light", chat: "long", scrollUp: true },
+  { name: "desktop-dark-chat-long", w: 1920, h: 1072, theme: "dark", chat: "long", scrollUp: true },
+  { name: "iphone-light-chat-long", w: 390, h: 844, theme: "light", chat: "long", scrollUp: true },
+  { name: "iphone-dark-chat-long", w: 390, h: 844, theme: "dark", chat: "long", scrollUp: true },
+  { name: "desktop-light-chat-history", w: 1920, h: 1072, theme: "light", chat: "history" },
+  { name: "iphone-light-chat-history", w: 390, h: 844, theme: "light", chat: "history" },
 ];
 
 const crcTable = new Uint32Array(256);
@@ -146,15 +170,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function run() {
   if (!chromePath) throw new Error("Chrome not found; set CHROME_PATH");
   let baseUrl = process.env.NEYO_URL || "";
-  let appServer = null, stubServer = null;
+  let appServer = null, stubServer = null, stubOrigin = "";
+  let activeChat = "";
   if (!baseUrl) {
     stubServer = createServer((req, res) => {
       res.writeHead(200, { "Content-Type": "application/json" });
-      if (req.url === "/v1/health") res.end(JSON.stringify({ status: "ok", version: "1.1.2" }));
+      if ((req.url || "").startsWith("/__chat/")) { activeChat = decodeURIComponent((req.url || "").slice(8)); res.end("{}"); return; }
+      const chat = stubChatResponse(req.url || "", activeChat);
+      if (chat) res.end(JSON.stringify(chat));
+      else if (req.url === "/v1/health") res.end(JSON.stringify({ status: "ok", version: "1.1.2" }));
       else if (req.url === "/api/model/options") res.end(JSON.stringify({ model: "default-model", providers: [{ slug: "local", name: "Local", models: ["default-model"] }] }));
       else res.end(JSON.stringify({ object: "list", data: [] }));
     });
     await new Promise((r) => stubServer.listen(0, "127.0.0.1", r));
+    stubOrigin = "http://127.0.0.1:" + stubServer.address().port;
     appServer = createNeyoServer({ hermesBaseUrl: "http://127.0.0.1:" + stubServer.address().port, hermesApiKey: "" });
     await new Promise((r) => appServer.listen(0, "127.0.0.1", r));
     baseUrl = "http://127.0.0.1:" + appServer.address().port;
@@ -180,8 +209,17 @@ async function run() {
     for (const s of screens) {
       await send("Emulation.setDeviceMetricsOverride", { width: s.w, height: s.h, deviceScaleFactor: 1, mobile: s.w <= 500 });
       await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: s.theme }] });
+      if (stubOrigin) await fetch(stubOrigin + "/__chat/" + (s.chat || ""));
       await send("Page.navigate", { url: baseUrl + "/" });
       await sleep(900);
+      if (s.chat) {
+        await send("Runtime.evaluate", { expression: 'document.querySelector("#sessions .session-row")?.click()' });
+        await sleep(500);
+        if (s.scrollUp) {
+          await send("Runtime.evaluate", { expression: '(() => { const el = document.querySelector("#messages"); if (el) { el.scrollTop = 0; el.dispatchEvent(new Event("scroll")); } })()' });
+          await sleep(200);
+        }
+      }
       await send("Runtime.evaluate", { expression: `(() => {
         localStorage.setItem("neyo.theme", ${JSON.stringify(s.theme)});
         document.documentElement.dataset.theme = ${JSON.stringify(s.theme)};
