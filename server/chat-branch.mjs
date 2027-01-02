@@ -68,8 +68,9 @@ export async function forkBranch(config, sessionId, messageId) {
   if ((forked.status !== 200 && forked.status !== 201) || !newId) {
     return { ok: false, status: forked.status || 502, error: forked.data?.error?.code || "branch_failed" };
   }
+  const userCount = messages.slice(0, cutIndex).filter((r) => r && r.role === "user").length;
   const tailVisible = messages.slice(cutIndex).filter((r) => r && r.id && (r.role === "user" || r.role === "assistant"));
-  if (tailVisible.length === 0) return { ok: true, sessionId: newId, title, trimmed: true };
+  if (tailVisible.length === 0) return { ok: true, sessionId: newId, title, trimmed: true, userCount };
 
   const fMsgsRes = await hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(newId) + "/messages?order=oldest");
   const fMsgs = Array.isArray(fMsgsRes.data?.data) ? fMsgsRes.data.data : Array.isArray(fMsgsRes.data?.messages) ? fMsgsRes.data.messages : [];
@@ -84,7 +85,7 @@ export async function forkBranch(config, sessionId, messageId) {
     await hermesJson(config, "DELETE", "/api/sessions/" + encodeURIComponent(newId)).catch(() => {});
     return { ok: false, status: 502, error: rew.error || "rewind_failed" };
   }
-  return { ok: true, sessionId: newId, title, trimmed: true };
+  return { ok: true, sessionId: newId, title, trimmed: true, userCount };
 }
 
 export async function fallbackSearch(config, q, SESSION_ID) {

@@ -1,3 +1,4 @@
+import { showToast } from "./chat-menu.js";
 export const ICON_FILE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>';
 export const ICON_AUDIO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
 
@@ -44,13 +45,47 @@ export function closeLightbox() {
   lightboxReturn = null;
 }
 
-export async function clipLightboxImage() {
-  if (!lightboxMeta.src || typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) return;
+async function imageUrlToPngBlob(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("fetch_failed");
+  const blob = await res.blob();
+  if (blob.type === "image/png") return blob;
+  const objUrl = URL.createObjectURL(blob);
   try {
-    const res = await fetch(lightboxMeta.src);
-    const blob = await res.blob();
-    await navigator.clipboard.write([new ClipboardItem({ [blob.type || "image/png"]: blob })]);
-  } catch {}
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("decode_failed"));
+      el.src = objUrl;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth || img.width || 1;
+    canvas.height = img.naturalHeight || img.height || 1;
+    canvas.getContext("2d").drawImage(img, 0, 0);
+    const png = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!png) throw new Error("encode_failed");
+    return png;
+  } finally {
+    URL.revokeObjectURL(objUrl);
+  }
+}
+
+export function clipLightboxImage() {
+  if (!lightboxMeta.src || typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
+    showToast("Couldn't place image on clipboard");
+    return;
+  }
+  const btn = document.querySelector("#attach-lightbox-clip");
+  const item = new ClipboardItem({ "image/png": imageUrlToPngBlob(lightboxMeta.src) });
+  navigator.clipboard.write([item]).then(() => {
+    if (!btn) return;
+    const prev = btn.innerHTML;
+    btn.dataset.copied = "true";
+    btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>';
+    setTimeout(() => { delete btn.dataset.copied; btn.innerHTML = prev; }, 1500);
+  }).catch(() => {
+    showToast("Couldn't place image on clipboard");
+  });
 }
 
 export function trapLightboxTab(e) {

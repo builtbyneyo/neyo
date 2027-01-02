@@ -121,8 +121,10 @@ function buildHermesMessage(text, attachments) {
     if (att.kind === "image") {
       imageParts.push({ type: "image_url", image_url: { url: "data:" + att.mime + ";base64," + att.bytes.toString("base64") } });
     } else if (att.kind === "text") {
+      if (text.includes("[Attached file: " + att.name + "]")) continue;
       blocks.push("[Attached file: " + att.name + "]\n" + (att.textContent || "") + "\n[/Attached file]");
     } else if (att.stagedPath) {
+      if (text.includes("[Attached file: " + att.name + " ")) continue;
       blocks.push("[Attached file: " + att.name + " (staged at " + att.stagedPath + ")]");
     } else {
       blocks.push("[Attached file: " + att.name + "]");
@@ -147,7 +149,15 @@ async function runTurn(config, store, turn, input) {
       store.bySession.set(id, turn.id);
       push(turn, "neyo.session", { sessionId: id });
     }
-    if (input.attachmentIds?.length && store.attachments) store.attachments.bindToSession(input.attachmentIds, turn.sessionId, turn.id);
+    if (input.attachmentIds?.length && store.attachments) {
+      let ordinal = input.newSession ? 0 : null;
+      if (ordinal === null) {
+        const mh = await hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(turn.sessionId) + "/messages?order=oldest").catch(() => null);
+        const mr = Array.isArray(mh?.data?.data) ? mh.data.data : Array.isArray(mh?.data?.messages) ? mh.data.messages : [];
+        ordinal = mr.filter((r) => r && r.role === "user").length;
+      }
+      store.attachments.bindToSession(input.attachmentIds, turn.sessionId, turn.id, ordinal);
+    }
     if (turn.stopped) return finish(turn, "cancelled");
     if (!input.model && input.newSession) {
       const fallback = store.defaults?.read() || await hermesDefaultModel(config);

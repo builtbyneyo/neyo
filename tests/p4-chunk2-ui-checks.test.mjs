@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createNeyoServer } from "../server/index.mjs";
@@ -10,7 +10,8 @@ import { attachMutationSocket } from "./mock-mutation-socket.mjs";
 
 const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const CHROME = process.env.CHROME_PATH || "/usr/bin/google-chrome";
+const WIN_CHROME = path.join(process.env.LOCALAPPDATA || "", "hermes", "tools", "chromium-1254", "chrome-win64", "chrome.exe");
+const CHROME = process.env.CHROME_PATH || process.env.CHROME_BIN || (process.platform === "win32" && existsSync(WIN_CHROME) ? WIN_CHROME : "/usr/bin/google-chrome");
 
 function startMock() {
   const sessions = new Map([
@@ -100,14 +101,24 @@ async function openCdp(t, options = {}) {
     dataDir,
   });
   const port = await listen(app);
-  const launched = await launchChrome(CHROME, "neyo-uichk-");
+  let launched = null;
+  let ws = null;
+  t.after(async () => {
+    try { ws?.close(); } catch {}
+    if (launched) await closeChrome(launched);
+    app.closeAllConnections?.(); app.close();
+    mock.server.closeAllConnections?.(); mock.server.close();
+    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  });
+  launched = await launchChrome(CHROME, "neyo-uichk-");
   let page = null;
   for (let i = 0; i < 60 && !page; i++) {
     const list = await fetch("http://127.0.0.1:" + launched.port + "/json").then((r) => r.json()).catch(() => []);
     page = list.find((p) => p.type === "page");
     if (!page) await sleep(50);
   }
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((res, rej) => { ws.addEventListener("open", res, { once: true }); ws.addEventListener("error", rej, { once: true }); });
   let seq = 0;
   const pending = new Map();
@@ -119,6 +130,7 @@ async function openCdp(t, options = {}) {
       if (m.error) p.rej(new Error(m.error.message)); else p.res(m.result);
     }
   });
+  ws.addEventListener("close", () => { for (const p of pending.values()) p.rej(new Error("CDP socket closed")); pending.clear(); });
   const send = (method, params = {}) => new Promise((res, rej) => {
     const id = ++seq;
     pending.set(id, { res, rej });
@@ -129,17 +141,12 @@ async function openCdp(t, options = {}) {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
     return r.result?.value;
   };
-  t.after(async () => {
-    try { ws.closeAllConnections?.(); ws.close(); } catch {}
-    await closeChrome(launched);
-    app.closeAllConnections?.(); app.close();
-    mock.server.closeAllConnections?.(); mock.server.close();
-    rmSync(dataDir, { recursive: true, force: true });
-    rmSync(home, { recursive: true, force: true });
-  });
+
+  await send("Page.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-  await send("Page.navigate", { url: "http://127.0.0.1:" + port + "/" });
-  await sleep(700);
+  const targetUrl = "http://127.0.0.1:" + port + "/";
+  await send("Page.navigate", { url: targetUrl });
+  for (let i = 0; i < 300; i++) { const st = await evalJs(`({ href: location.href, ok: Boolean(document.querySelector('.session-row[data-id="s1"]')) })`).catch(() => ({ href: "", ok: false })); if (st?.ok) break; if (i === 30 && (!st?.href || st.href === "about:blank")) await send("Page.navigate", { url: targetUrl }); await sleep(50); }
   return { mock, evalJs };
 }
 
@@ -153,7 +160,7 @@ test("P4-R14 P4-E09 clipboard writes message text to clipboard and handles clipb
       value: { writeText: async (text) => { if (fail) throw new Error("denied"); writes.push(text); } },
     });
     document.querySelector('.session-row[data-id="s1"] .session').click();
-    await new Promise((r) => setTimeout(r, 350));
+    for (let i = 0; i < 120; i++) { if (document.querySelector('.message[data-role="assistant"] .message-clipboard')) break; await new Promise((r) => setTimeout(r, 50)); }
     document.querySelector('.message[data-role="assistant"] .message-clipboard').click();
     await new Promise((r) => setTimeout(r, 150));
     const okToast = document.querySelector("#toast").textContent;
@@ -231,7 +238,7 @@ test("P4-A01 keyboard navigation over message actions and Escape focus return", 
   const { evalJs } = await openCdp(t);
   const res = await evalJs(`(async () => {
     document.querySelector('.session-row[data-id="s1"] .session').click();
-    await new Promise((r) => setTimeout(r, 350));
+    for (let i = 0; i < 120; i++) { if (document.querySelector('.message[data-role="assistant"] .message-clipboard')) break; await new Promise((r) => setTimeout(r, 50)); }
     const rowMore = document.querySelector('.session-row[data-id="s1"] .session-more');
     rowMore.focus();
     rowMore.click();
@@ -286,7 +293,7 @@ test("P4-E05 failed rewind shows an error toast in the browser", { timeout: 9000
   const { evalJs } = await openCdp(t, { noWebapp: true });
   const toast = await evalJs(`(async () => {
     document.querySelector('.session-row[data-id="s1"] .session').click();
-    await new Promise((r) => setTimeout(r, 350));
+    for (let i = 0; i < 120; i++) { if (document.querySelector('.message[data-role="assistant"] .message-clipboard')) break; await new Promise((r) => setTimeout(r, 50)); }
     document.querySelector('.message[data-role="assistant"] [aria-label="More message actions"]').click();
     await new Promise((r) => setTimeout(r, 150));
     document.querySelector('#session-menu [data-action="regenerate"]').click();

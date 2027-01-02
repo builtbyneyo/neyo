@@ -167,10 +167,10 @@ async function startHarness({ canarySecret = "canary-redaction-probe-99887766", 
   return {
     baseUrl, sessions, messages, receivedStreams, stagedUploads, unknownLocks, resolvedUnknown, canarySecret,
     async close() {
-      await new Promise((r) => app.close(r));
+      app.closeAllConnections?.(); await new Promise((r) => app.close(r));
       
-      await new Promise((r) => webapp.close(r));
-      await new Promise((r) => hermes.close(r));
+      webapp.closeAllConnections?.(); await new Promise((r) => webapp.close(r));
+      hermes.closeAllConnections?.(); await new Promise((r) => hermes.close(r));
       rmSync(dataDir, { recursive: true, force: true });
     },
   };

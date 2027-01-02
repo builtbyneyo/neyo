@@ -2,7 +2,6 @@ import { hideMotion, showMotion } from "./motion.js";
 import { ICON_AUDIO, ICON_FILE, attachmentUrl, closeLightbox, clipLightboxImage, extractMessageAttachments, formatBytes, renderSentAttachments, trapLightboxTab } from "./attach-render.js";
 
 export { extractMessageAttachments, renderSentAttachments };
-
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_COUNT = 10;
 
@@ -54,6 +53,8 @@ export function initAttachments(options = {}) {
   let draftScope = makeDraftScope();
   let items = [];
   let seq = 0;
+  let uploadGen = 0;
+  let batchId = makeDraftScope();
 
   function activeScope() {
     return options.getSessionId?.() || draftScope;
@@ -80,7 +81,6 @@ export function initAttachments(options = {}) {
       if (item.status === "error") chip.classList.add("attach-chip-error");
       chip.dataset.attachStatus = item.status;
       if (item.id) chip.dataset.attachId = item.id;
-
       if (isImgChip && item.previewUrl) {
         const img = document.createElement("img");
         img.className = "attach-chip-thumb";
@@ -108,12 +108,11 @@ export function initAttachments(options = {}) {
         meta.append(name, sub);
         chip.append(badge, meta);
       }
-
       const rm = document.createElement("button");
       rm.type = "button";
       rm.className = "attach-remove";
       rm.setAttribute("aria-label", "Remove " + item.name);
-      rm.textContent = "\u00d7";
+      rm.innerHTML = item.kind === "image" && item.status !== "error" ? '<svg viewBox="0 0 12 12" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>' : '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 2l12 12M14 2l-12 12"/></svg>';
       rm.addEventListener("click", () => removeItem(item.localId, true));
       chip.appendChild(rm);
       tray.appendChild(chip);
@@ -187,8 +186,11 @@ export function initAttachments(options = {}) {
   async function uploadFiles(fileList) {
     const files = [...(fileList || [])].filter(Boolean);
     if (!files.length) return;
+    const myGen = uploadGen;
     const scope = activeScope();
+    const myBatch = batchId;
     for (const file of files) {
+      if (myGen !== uploadGen) return;
       const localId = "local_" + (++seq);
       const name = file.name || "pasted-image.png";
       const isImg = String(file.type || "").startsWith("image/");
@@ -205,7 +207,6 @@ export function initAttachments(options = {}) {
         previewUrl: "",
         objectUrl: "",
       };
-
       if (items.filter((i) => i.status !== "error").length >= MAX_COUNT) {
         entry.status = "error";
         entry.error = "Max 10 files";
@@ -268,7 +269,6 @@ export function initAttachments(options = {}) {
       syncUi();
     }
   }
-
   if (attachBtn) {
     attachBtn.setAttribute("aria-haspopup", "menu");
     attachBtn.setAttribute("aria-expanded", "false");
@@ -278,7 +278,6 @@ export function initAttachments(options = {}) {
       else openMenu();
     });
   }
-
   if (menu) {
     menu.addEventListener("click", (e) => {
       const btn = e.target.closest(".attach-menu-item");
@@ -290,7 +289,6 @@ export function initAttachments(options = {}) {
       }
     });
   }
-
   if (fileInput) {
     fileInput.addEventListener("change", () => {
       const picked = [...(fileInput.files || [])];
@@ -299,7 +297,6 @@ export function initAttachments(options = {}) {
     });
   }
   if (backdrop) backdrop.addEventListener("click", () => closeMenu(true));
-
   if (inputEl) {
     inputEl.addEventListener("paste", (e) => {
       const dt = e.clipboardData;
@@ -318,7 +315,6 @@ export function initAttachments(options = {}) {
       }
     });
   }
-
   if (composer) {
     composer.addEventListener("dragover", (e) => { e.preventDefault(); });
     composer.addEventListener("drop", (e) => {
@@ -345,7 +341,6 @@ export function initAttachments(options = {}) {
       closeMenu(true);
     }
   });
-
   if (lightbox) {
     lightbox.addEventListener("click", (e) => {
       if (e.target === lightbox) closeLightbox();
@@ -354,14 +349,17 @@ export function initAttachments(options = {}) {
   if (lightboxClose) lightboxClose.addEventListener("click", closeLightbox);
   if (lightboxClip) lightboxClip.addEventListener("click", clipLightboxImage);
   window.addEventListener("resize", () => { if (isMenuOpen()) positionMenu(); });
-
   return {
     reset() {
+      uploadGen++;
+      const cur = activeScope();
       for (const item of items) {
         if (item.objectUrl) try { URL.revokeObjectURL(item.objectUrl); } catch {}
+        if (item.id) fetch(attachmentUrl(item.id, item.scope || cur), { method: "DELETE" }).catch(() => {});
       }
       items = [];
       draftScope = makeDraftScope();
+      batchId = makeDraftScope();
       closeMenu(false);
       syncUi();
     },

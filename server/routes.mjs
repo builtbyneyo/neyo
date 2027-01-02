@@ -61,7 +61,7 @@ function query(url, allowed) {
 // Returns true when the request was handled here.
 export async function handleApi(req, res, config, store, url) {
   const p = url.pathname;
-  if (!p.startsWith("/api/hermes/") && !p.startsWith("/api/chat")) return false;
+  if (!p.startsWith("/api/hermes/") && !p.startsWith("/api/chat") && !p.startsWith("/api/speech/")) return false;
   sweepTurns(store);
   if (p === "/api/hermes/status") {
     if (req.method !== "GET") return json(res, 405, { error: "method_not_allowed" }), true;
@@ -84,7 +84,8 @@ export async function handleApi(req, res, config, store, url) {
     const status = await hermesStatus(config);
     if (!status.reachable || !status.authorized) return json(res, 502, { error: status.authorized === false && status.reachable ? "hermes_unauthorized" : "hermes_unavailable", message: status.message }), true;
     if (!status.supported) return json(res, 409, { error: "unsupported_hermes_version", message: status.message }), true;
-    const attIds = Array.isArray(body.value.attachmentIds) ? body.value.attachmentIds : [];
+    const carried = body.value.sessionId && store.attachments?.consumeRewound ? store.attachments.consumeRewound(body.value.sessionId) : [];
+    const attIds = [...new Set([...carried, ...(Array.isArray(body.value.attachmentIds) ? body.value.attachmentIds : [])])];
     const resolved = store.attachments ? store.attachments.resolveForTurn(attIds, { sessionId: body.value.sessionId || null, draftScope: body.value.draftScope || "" }) : { ok: true, items: [] };
     if (!resolved.ok) return json(res, resolved.status, { error: resolved.error, message: resolved.message }), true;
     const input = { ...body.value, message: body.value.message.trim(), sessionId: body.value.sessionId || null, model: body.value.model || "", attachmentIds: attIds, attachments: resolved.items };

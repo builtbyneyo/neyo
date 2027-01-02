@@ -2,10 +2,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { readWebappToken, webappConfigured } from "./webapp.mjs";
+import { createCarryHelpers } from "./attach-carry.mjs";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_ATTACHMENTS_PER_MESSAGE = 10;
 const MAX_INLINE_TEXT_BYTES = 256 * 1024;
+const DRAFT_TTL_MS = 15 * 60 * 1000;
 const ATT_ID_RE = /^att_[a-f0-9]{24}$/;
 const SCOPE_RE = /^(draft_[a-f0-9]{16,32}|[A-Za-z0-9_-]{1,200})$/;
 
@@ -194,7 +196,19 @@ export function createAttachmentStore(dataDir) {
     return resolved.startsWith(root) ? resolved : "";
   }
 
-  async function stage(config, { scope, filename, mime, bytes }) {
+  function pruneExpired(index) {
+    const now = Date.now();
+    let changed = false;
+    for (const [id, r] of Object.entries(index)) {
+      if (!r.turnId && now - (r.createdAt || 0) > DRAFT_TTL_MS) {
+        delete index[id];
+        const f = blobPath(id); if (f) try { rmSync(f, { force: true }); } catch {}
+        changed = true;
+      }
+    }
+    if (changed) writeIndex(index);
+  }
+  async function stage(config, { scope, filename, mime, bytes, draftBatch = '' }) {
     if (!validScope(scope)) return { status: 400, error: "invalid_scope", message: "Invalid chat scope." };
     if (typeof filename === "string" && filename.includes("\0")) {
       return { status: 400, error: "invalid_filename", message: "Filename contains invalid characters." };
@@ -211,7 +225,9 @@ export function createAttachmentStore(dataDir) {
     if (classified.error) return { status: 415, error: classified.error, message: classified.message };
 
     const index = readIndex();
-    const pendingInScope = Object.values(index).filter((r) => r.scope === scope && !r.turnId).length;
+    pruneExpired(index);
+    const batch = /^[A-Za-z0-9_-]{4,48}$/.test(draftBatch) ? draftBatch : '';
+    const pendingInScope = Object.values(index).filter((r) => r.scope === scope && !r.turnId && (!batch || r.batch === batch)).length;
     if (pendingInScope >= MAX_ATTACHMENTS_PER_MESSAGE) {
       return { status: 400, error: "too_many_attachments", message: "You can attach at most 10 files per message." };
     }
@@ -241,6 +257,8 @@ export function createAttachmentStore(dataDir) {
     const record = {
       id,
       scope,
+
+      batch,
       sessionId: scope.startsWith("draft_") ? "" : scope,
       name,
       mime: classified.mime,
@@ -290,7 +308,7 @@ export function createAttachmentStore(dataDir) {
     return { ok: true, items };
   }
 
-  function bindToSession(ids, sessionId, turnId) {
+  function bindToSession(ids, sessionId, turnId, userOrdinal = null) {
     if (!Array.isArray(ids) || !ids.length || !sessionId) return;
     const index = readIndex();
     let changed = false;
@@ -300,6 +318,7 @@ export function createAttachmentStore(dataDir) {
       rec.sessionId = sessionId;
       rec.scope = sessionId;
       rec.turnId = turnId || rec.turnId;
+      if (typeof userOrdinal === "number") rec.userOrdinal = userOrdinal;
       changed = true;
     }
     if (changed) writeIndex(index);
@@ -358,5 +377,8 @@ export function createAttachmentStore(dataDir) {
     if (changed) writeIndex(index);
   }
 
-  return { stage, resolveForTurn, bindToSession, listForSession, getForScope, removeOne, deleteForSession };
+  const carry = createCarryHelpers({ rootDir: dir, readIndex, writeIndex, blobPath });
+  const origDelete = deleteForSession;
+  function deleteWithCarry(sessionId) { carry.clearCarry(sessionId); return origDelete(sessionId); }
+  return { stage, resolveForTurn, bindToSession, listForSession, getForScope, removeOne, deleteForSession: deleteWithCarry, ...carry };
 }

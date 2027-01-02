@@ -121,19 +121,21 @@ async function startUiHarness() {
   return {
     baseUrl, sessions,
     async close() {
-      await new Promise((r) => app.close(r));
-      await new Promise((r) => webapp.close(r));
-      await new Promise((r) => hermes.close(r));
+      app.closeAllConnections?.(); await new Promise((r) => app.close(r));
+      webapp.closeAllConnections?.(); await new Promise((r) => webapp.close(r));
+      hermes.closeAllConnections?.(); await new Promise((r) => hermes.close(r));
       rmSync(dataDir, { recursive: true, force: true });
     },
   };
 }
 
-async function openCdpPage(url, width, height) {
+async function openCdpPage(url, width, height, t) {
   const launched = await launchChrome(CHROME, "neyo-attui-");
-  const list = await (await fetch("http://127.0.0.1:" + launched.port + "/json/list")).json();
-  const page = list.find((p) => p.type === "page") || list[0];
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  let ws = null;
+  t?.after(async () => { try { ws?.close(); } catch {} await closeChrome(launched); });
+  let page = null;
+  for (let i = 0; i < 60 && !page; i++) { const list = await fetch("http://127.0.0.1:" + launched.port + "/json/list").then((r) => r.json()).catch(() => []); page = list.find((p) => p.type === "page"); if (!page) await new Promise((r) => setTimeout(r, 50)); }
+  ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
   let nextId = 1;
   const pending = new Map();
@@ -146,6 +148,7 @@ async function openCdpPage(url, width, height) {
       else resolve(msg.result);
     }
   };
+  ws.onclose = () => { for (const { reject } of pending.values()) reject(new Error("CDP socket closed")); pending.clear(); };
   const send = (method, params = {}) => new Promise((resolve, reject) => {
     const id = nextId++;
     pending.set(id, { resolve, reject });
@@ -159,7 +162,7 @@ async function openCdpPage(url, width, height) {
   await send("Page.enable");
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 700 });
   await send("Page.navigate", { url });
-  for (let i = 0; i < 100; i++) { const ready = await evalJs("Boolean(document.getElementById('attach-btn') && document.querySelectorAll('#sessions .session-row').length >= 1)"); if (ready) break; await new Promise((r) => setTimeout(r, 100)); }
+  for (let i = 0; i < 250; i++) { const st = await evalJs("({ href: location.href, ok: Boolean(document.getElementById('attach-btn') && document.querySelectorAll('#sessions .session-row').length >= 1) })").catch(() => ({ href: "", ok: false })); if (st?.ok) break; if (i === 20 && (!st?.href || st.href === "about:blank")) await send("Page.navigate", { url }); await new Promise((r) => setTimeout(r, 100)); }
   return {
     send, evalJs,
     async close() {
@@ -172,11 +175,11 @@ async function openCdpPage(url, width, height) {
 test("Chunk 3 UI: desktop attach menu, image/PDF/error chips, lightbox, mobile sheet, Search modal, and 0 overflow", async (t) => {
   const h = await startUiHarness();
   t.after(() => h.close());
-  const cdp = await openCdpPage(h.baseUrl, 1280, 800);
-  t.after(() => cdp.close());
+  const cdp = await openCdpPage(h.baseUrl, 1280, 800, t);
 
   // 1. Desktop attach menu: 240px width, single "Upload a file" row, real click via elementFromPoint
-  const menuInfo = await cdp.evalJs(`(() => {
+  const menuInfo = await cdp.evalJs(`(async () => {
+    for (let i = 0; i < 300; i++) { if (document.getElementById("attach-btn") && document.querySelector(".session-row")) break; await new Promise((r) => setTimeout(r, 50)); }
     const btn = document.getElementById("attach-btn");
     btn.click();
     const menu = document.getElementById("attach-menu");

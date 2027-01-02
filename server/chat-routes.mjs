@@ -106,7 +106,7 @@ async function listAllSessions(config) {
   return { status: 200, data: { sessions, data: sessions } };
 }
 
-async function handleRewind(config, sessionId, body) {
+async function handleRewind(config, sessionId, body, store) {
   const targetMessageId = body.targetMessageId ? Number(body.targetMessageId) : null;
   if (targetMessageId !== null && (!Number.isInteger(targetMessageId) || targetMessageId <= 0)) {
     return { status: 400, data: { error: "invalid_target_message_id" } };
@@ -132,7 +132,9 @@ async function handleRewind(config, sessionId, body) {
   if (!mut.ok) {
     return { status: 502, data: { error: "rewind_failed", message: mut.error || "Hermes could not rewind this chat." } };
   }
-  return { status: 200, data: { rewound: true, mode: "hermes_rewind", session_id: sessionId, prompt: String(target.content || ""), target_message_id: target.id } };
+  const userOrdinal = messages.slice(0, targetIdx).filter((m) => m && m.role === "user").length;
+  const attachmentIds = store?.attachments?.stashRewound ? store.attachments.stashRewound(sessionId, userOrdinal) : [];
+  return { status: 200, data: { rewound: true, mode: "hermes_rewind", session_id: sessionId, prompt: String(target.content || ""), target_message_id: target.id, attachment_ids: attachmentIds } };
 }
 
 export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, query, readJson, store }) {
@@ -303,12 +305,13 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
       }
       const forked = await forkBranch(config, id, messageId);
       if (!forked.ok) return json(res, forked.status || 502, { error: "branch_failed", message: forked.error || "Hermes could not branch this chat." }), true;
+      if (store?.attachments?.cloneToSession) store.attachments.cloneToSession(id, forked.sessionId, typeof forked.userCount === "number" ? forked.userCount : null);
       return json(res, 201, { session_id: forked.sessionId, parent_session_id: id, title: forked.title, trimmed: forked.trimmed, mode: "hermes_fork" }), true;
     }
 
     if (kind === "rewind") {
       if (!onlyKeys(body.value, ["targetMessageId"])) return json(res, 400, { error: "invalid_body" }), true;
-      const r = await handleRewind(config, id, body.value);
+      const r = await handleRewind(config, id, body.value, store);
       return json(res, r.status, r.data), true;
     }
   }
