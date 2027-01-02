@@ -8,13 +8,9 @@ import { discoverHermesWebapp } from "./hermes-local.mjs";
 import { listHermesProfiles } from "./bots.mjs";
 import { handleBotRoutes } from "./bots.mjs";
 import { handleMemoryRoutes } from "./memory.mjs";
-<<<<<<< HEAD
 import { currentProfile, rememberSessionProfile, runWithProfileStore, scopedHermes } from "./profile-scope.mjs";
 import { scopeRequest } from "./request-scope.mjs";
-=======
 import { handleAutomationRoutes } from "./automation.mjs";
-import { profileForSession, runWithProfileStore, scopedHermes, setRequestProfile, validProfile } from "./profile-scope.mjs";
->>>>>>> 8318811 (Add per-bot routines, skills and toolsets)
 import { handleApi } from "./routes.mjs";
 import { createTurnStore } from "./turns.mjs";
 import { attachSettledPersistence } from "./settled-store.mjs";
