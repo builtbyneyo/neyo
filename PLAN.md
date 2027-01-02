@@ -42,7 +42,9 @@ Match animations frame by frame, including screen slides, sidebar opening, butto
 
 Complete Hermes integration, including sessions, streaming, stopping a response, and model switching. The API key never reaches the browser. Unlisted and invalid requests are refused.
 
-**Gate:** Integration tests and the security review pass.
+Live voice conversations and dictation drive the voice screen using free, local-first speech. Add file and image attachments; regenerating and editing messages; and searching, renaming, and deleting chats. Provide bots (opening, switching, and creating), memory, routines, and tools through Hermes. The default assistant tone matches Grok's conversational style.
+
+**Gate:** Integration tests and the security review pass. New screens built in this phase also need the UI design reviewer's sign-off.
 
 ## Phase 5: Security hardening
 
@@ -50,13 +52,19 @@ Add and verify Content Security Policy, origin checks, link sanitization, safe i
 
 **Gate:** Every known class of bug has an automated test that runs on every pull request, with zero failures.
 
-## Phase 6: Full QA sweep
+## Phase 6: Install, access and updates
 
-QA checks every menu, button, and gesture, as well as offline mode, a real microphone, and a real iPhone installation.
+Support iPhone Home Screen installation and secure remote access over HTTPS, with no paid service required. Provide an easy installer and first-run setup for a fresh Hermes install. Add a one-click updater for Neyo, Hermes, models, and tools, manual by default, with an opt-in automatic check that is off by default. Add opt-in notifications, off by default, and offline handling.
+
+**Gate:** A clean install, an update, and an iPhone install all work on a fresh setup, verified by QA, and the security review passes.
+
+## Phase 7: Full QA sweep
+
+QA checks every menu, button, and gesture, as well as offline mode, a real microphone, and a real iPhone installation. The sweep includes all new features.
 
 **Gate:** Two consecutive clean passes with zero bugs.
 
-## Phase 7: Release
+## Phase 8: Release
 
 The maintainer tests the app on real devices, followed by the public release. There is no separate beta phase.
 
