@@ -17,6 +17,10 @@ function applyTheme() {
   });
 }
 
+export function themePreference() {
+  return preference;
+}
+
 export function setThemePreference(next) {
   if (next !== "light" && next !== "dark" && next !== "system") return;
   preference = next;

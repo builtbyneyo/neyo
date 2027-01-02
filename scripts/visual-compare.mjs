@@ -77,6 +77,24 @@ const screens = [
   { name: "iphone-dark-model-picker", w: 390, h: 844, theme: "dark", picker: true },
   { name: "iphone-light-model-picker-chat", w: 390, h: 844, theme: "light", chat: "code-phone", picker: true },
   { name: "iphone-dark-model-picker-chat", w: 390, h: 844, theme: "dark", chat: "code-phone", picker: true },
+  { name: "desktop-light-settings", w: 1920, h: 1072, theme: "light", settings: "appearance" },
+  { name: "desktop-dark-settings", w: 1920, h: 1072, theme: "dark", settings: "appearance" },
+  { name: "iphone-light-settings", w: 390, h: 844, theme: "light", settings: "main" },
+  { name: "iphone-dark-settings", w: 390, h: 844, theme: "dark", settings: "main" },
+  { name: "iphone-light-settings-appearance", w: 390, h: 844, theme: "light", settings: "appearance" },
+  { name: "iphone-dark-settings-appearance", w: 390, h: 844, theme: "dark", settings: "appearance" },
+  { name: "desktop-light-settings-model", w: 1920, h: 1072, theme: "light", settings: "model" },
+  { name: "desktop-dark-settings-model", w: 1920, h: 1072, theme: "dark", settings: "model" },
+  { name: "desktop-light-settings-connection", w: 1920, h: 1072, theme: "light", settings: "connection" },
+  { name: "desktop-dark-settings-connection", w: 1920, h: 1072, theme: "dark", settings: "connection" },
+  { name: "desktop-light-settings-about", w: 1920, h: 1072, theme: "light", settings: "about" },
+  { name: "desktop-dark-settings-about", w: 1920, h: 1072, theme: "dark", settings: "about" },
+  { name: "iphone-light-settings-model", w: 390, h: 844, theme: "light", settings: "model" },
+  { name: "iphone-dark-settings-model", w: 390, h: 844, theme: "dark", settings: "model" },
+  { name: "iphone-light-settings-connection", w: 390, h: 844, theme: "light", settings: "connection" },
+  { name: "iphone-dark-settings-connection", w: 390, h: 844, theme: "dark", settings: "connection" },
+  { name: "iphone-light-settings-about", w: 390, h: 844, theme: "light", settings: "about" },
+  { name: "iphone-dark-settings-about", w: 390, h: 844, theme: "dark", settings: "about" },
 ];
 
 const crcTable = new Uint32Array(256);
@@ -195,7 +213,7 @@ async function run() {
     });
     await new Promise((r) => stubServer.listen(0, "127.0.0.1", r));
     stubOrigin = "http://127.0.0.1:" + stubServer.address().port;
-    appServer = createNeyoServer({ hermesBaseUrl: "http://127.0.0.1:" + stubServer.address().port, hermesApiKey: "" });
+    appServer = createNeyoServer({ hermesBaseUrl: "http://127.0.0.1:" + stubServer.address().port, hermesApiKey: "", userLabel: "Alex" });
     await new Promise((r) => appServer.listen(0, "127.0.0.1", r));
     baseUrl = "http://127.0.0.1:" + appServer.address().port;
   }
@@ -220,7 +238,7 @@ async function run() {
     for (const s of screens) {
       await send("Emulation.setDeviceMetricsOverride", { width: s.w, height: s.h, deviceScaleFactor: 1, mobile: s.w <= 500 });
       await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: s.theme }] });
-      activePicker = Boolean(s.picker);
+      activePicker = Boolean(s.picker || s.settings);
       if (stubOrigin) await fetch(stubOrigin + "/__chat/" + (s.chat || ""));
       await send("Page.navigate", { url: baseUrl + "/" });
       await sleep(900);
@@ -240,6 +258,11 @@ async function run() {
         if (${Boolean(s.drawer)}) document.querySelector("#sidebar-expand")?.click();
         if (${Boolean(s.account)}) document.querySelector("#account-btn")?.click();
         if (${Boolean(s.picker)}) document.querySelector("#model-pill")?.click();
+        if (${JSON.stringify(s.settings || "")}) {
+          document.querySelector("#account-btn")?.click();
+          document.querySelector("#menu-settings")?.click();
+          if (${JSON.stringify(s.settings || "")} !== "main") document.querySelector(".settings-nav-item[data-section=${s.settings}]")?.click();
+        }
       })()` });
       if (s.focus || s.typed) {
         const box = await send("Runtime.evaluate", { expression: '(() => { const r = document.querySelector("#input").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()', returnByValue: true });

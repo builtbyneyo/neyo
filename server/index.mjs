@@ -52,7 +52,7 @@ export function loadConfig(options = {}) {
   if (env.NEYO_PORT) config.port = Number(env.NEYO_PORT);
   if (env.HERMES_BASE_URL) config.hermesBaseUrl = env.HERMES_BASE_URL;
   if (env.HERMES_API_KEY) config.hermesApiKey = env.HERMES_API_KEY;
-  for (const key of ["host", "port", "hermesBaseUrl", "hermesApiKey", "upstreamTimeoutMs"]) {
+  for (const key of ["host", "port", "hermesBaseUrl", "hermesApiKey", "upstreamTimeoutMs", "userLabel"]) {
     if (options[key] !== undefined) config[key] = options[key];
   }
   config.port = Number(config.port);
@@ -156,7 +156,11 @@ export function createNeyoServer(options = {}) {
   return createServer((req, res) => {
     const url = new URL(req.url || "/", "http://localhost");
     let work;
-    if (url.pathname === "/api/sidebar") {
+    if (url.pathname === "/api/version") {
+      work = Promise.resolve(req.method === "GET"
+        ? sendJson(res, 200, { version: String(readJsonFile(path.join(config.publicDir, "..", "package.json")).version || "") })
+        : sendJson(res, 405, { error: "method_not_allowed" }));
+    } else if (url.pathname === "/api/sidebar") {
       work = Promise.resolve(req.method === "GET"
         ? sendJson(res, 200, { user: localUser(config), bots: listBots(config) })
         : sendJson(res, 405, { error: "method_not_allowed" }));
