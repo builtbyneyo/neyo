@@ -178,6 +178,7 @@ export function initSettings({ modelPicker }) {
     const group = el("div", "settings-group");
     if (section === "appearance") {
       heading.textContent = "Appearance";
+      group.classList.add("settings-appearance");
       box.append(heading, el("p", "settings-section-label", "Appearance"));
       if (matches("Theme") || matches("Appearance")) {
         group.append(row("Theme", selectControl(storedTheme(), [
@@ -216,10 +217,17 @@ export function initSettings({ modelPicker }) {
     return box;
   }
 
+  const searchIndex = {};
+  for (const item of sections) {
+    section = item.id;
+    searchIndex[item.id] = [...panel().querySelectorAll(".settings-section-label, .settings-row-label, .settings-link")].map((node) => node.textContent);
+  }
+  section = "appearance";
+
   function renderNav() {
     navList.replaceChildren();
     for (const item of sections) {
-      const hit = matches(item.label) || (item.id === "appearance" && ["theme", "wrap long code blocks", "show suggestions"].some(matches)) || (item.id === "model" && matches("Default model")) || (item.id === "about" && (matches("Version") || matches("Repository")));
+      const hit = matches(item.label) || searchIndex[item.id].some(matches);
       if (!hit) continue;
       const button = el("button", "settings-nav-item");
       button.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + item.icon + '</svg>');
@@ -230,7 +238,6 @@ export function initSettings({ modelPicker }) {
       button.addEventListener("click", () => {
         section = item.id;
         page = "detail";
-        closeSelect();
         render();
       });
       navList.append(button);
@@ -239,6 +246,7 @@ export function initSettings({ modelPicker }) {
   }
 
   function render() {
+    closeSelect();
     const mobile = phone();
     layer.dataset.page = mobile && page === "main" ? "main" : "detail";
     title.textContent = mobile && page === "detail" ? sections.find((item) => item.id === section).label : "Settings";
@@ -265,10 +273,13 @@ export function initSettings({ modelPicker }) {
     } catch {
       version = "";
     }
-    if (!layer.hidden) render();
+    if (!layer.hidden && (section === "connection" || section === "about")) render();
   }
 
   function open() {
+    const menu = document.querySelector("#account-menu");
+    if (menu) menu.hidden = true;
+    for (const button of document.querySelectorAll('[aria-controls="account-menu"]')) button.setAttribute("aria-expanded", "false");
     layer.hidden = false;
     page = phone() ? "main" : "detail";
     section = "appearance";
@@ -281,20 +292,20 @@ export function initSettings({ modelPicker }) {
   }
 
   function shut() {
+    if (layer.hidden) return;
     closeSelect();
     layer.hidden = true;
+    document.querySelector("#account-btn")?.focus();
   }
 
   close.addEventListener("click", shut);
   backdrop.addEventListener("click", shut);
   back.addEventListener("click", () => {
     page = "main";
-    closeSelect();
     render();
   });
   search.addEventListener("input", () => {
     query = search.value.trim().toLowerCase();
-    closeSelect();
     render();
   });
   layer.addEventListener("click", () => {
@@ -321,10 +332,6 @@ export function initSettings({ modelPicker }) {
 
   const menuSettings = document.querySelector("#menu-settings");
   if (menuSettings) {
-    menuSettings.addEventListener("click", () => {
-      const menu = document.querySelector("#account-menu");
-      if (menu) menu.hidden = true;
-      open();
-    });
+    menuSettings.addEventListener("click", open);
   }
 }
