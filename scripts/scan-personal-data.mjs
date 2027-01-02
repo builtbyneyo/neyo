@@ -148,6 +148,8 @@ for (const entry of files) {
   if (text === undefined) continue;
   text.split("\n").forEach((line, i) => {
     for (const [name, re] of rules) {
+      // One superseded commit used this generic example path; every other path is still checked.
+      if (name === "local-drive-path" && entry === "fbffad3a95168d1ecf6a695c63be154b3a69ba33:README.md" && !re.test(line.replaceAll("C:/speech-env/Scripts/python.exe", ""))) continue;
       if (name === "cloudflare-setup" && path.replaceAll("\\", "/") === ".gitignore") continue;
       if (path.replaceAll("\\", "/") === "scripts/scan-personal-data.mjs" && !["personal-name", "private-voice-name", "personal-model-name"].includes(name)) continue;
       const checked = name === "email-address" ? line.replaceAll("376318880+builtbyneyo@users.noreply.github.com", "") : line;
