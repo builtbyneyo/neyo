@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { listBots, localUser } from "./sidebar.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const defaults = { host: "127.0.0.1", port: 8795, hermesBaseUrl: "http://127.0.0.1:8642", hermesApiKey: "" };
@@ -154,9 +155,16 @@ export function createNeyoServer(options = {}) {
   const config = loadConfig(options);
   return createServer((req, res) => {
     const url = new URL(req.url || "/", "http://localhost");
-    const work = url.pathname === "/hermes" || url.pathname.startsWith("/hermes/")
-      ? proxy(req, res, config, url.pathname, url.search)
-      : serveStatic(req, res, config, url.pathname);
+    let work;
+    if (url.pathname === "/api/sidebar") {
+      work = Promise.resolve(req.method === "GET"
+        ? sendJson(res, 200, { user: localUser(config), bots: listBots(config) })
+        : sendJson(res, 405, { error: "method_not_allowed" }));
+    } else if (url.pathname === "/hermes" || url.pathname.startsWith("/hermes/")) {
+      work = proxy(req, res, config, url.pathname, url.search);
+    } else {
+      work = serveStatic(req, res, config, url.pathname);
+    }
     work.catch(() => {
       if (!res.headersSent) sendJson(res, 500, { error: "internal_error" });
       else res.end();
