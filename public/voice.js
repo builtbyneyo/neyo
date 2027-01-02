@@ -1,3 +1,4 @@
+import { motionReduced } from "./motion.js";
 const composer = document.querySelector("#composer");
 const voiceBtn = document.querySelector("#voice-btn");
 const stage = document.querySelector("#voice-stage");
@@ -150,6 +151,17 @@ function closeVoice() {
   open = false;
   state = { status: "error", muted: false, transcript: "" };
   apply();
+  const chat = document.querySelector("#chat");
+  if (chat && chat.dataset.mode === "home" && !motionReduced()) {
+    chat.classList.remove("voice-return");
+    void chat.offsetWidth;
+    chat.classList.add("voice-return");
+    const clear = () => {
+      chat.classList.remove("voice-return");
+      chat.removeEventListener("animationend", clear);
+    };
+    chat.addEventListener("animationend", clear);
+  }
   const target = returnFocus && document.contains(returnFocus) && !returnFocus.hidden ? returnFocus : voiceBtn;
   target?.focus();
   returnFocus = null;

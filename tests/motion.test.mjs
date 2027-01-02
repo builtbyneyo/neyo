@@ -34,7 +34,7 @@ test("appearance includes the reduce motion switch", () => {
 
 test("open and close transitions match measured values separately", () => {
   assert.match(css, /#sidebar\s*\{\s*transition:\s*transform 100ms ease-in;/);
-  assert.match(css, /#app\[data-drawer="open"\]\s*#sidebar\s*\{\s*transition:\s*transform 180ms/);
+  assert.match(css, /#app\[data-drawer="open"\]\s*#sidebar\s*\{\s*transition:\s*transform 165ms cubic-bezier\(0\.22, 1, 0\.36, 1\) 90ms/);
   assert.match(css, /#model-picker\[data-layout="popover"\]\.motion-leave\s*\{[^}]*opacity 50ms ease-in/);
   assert.match(picker, /hideMotion\(menu,\s*mobile \? 200 : 50\)/);
   assert.match(css, /\.settings-layer\.motion-leave,[\s\S]*?opacity 100ms ease-in/);

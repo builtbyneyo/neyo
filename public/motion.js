@@ -43,3 +43,7 @@ export function hideMotion(el, ms) {
   }, ms);
   timers.set(el, timer);
 }
+
+export function isMotionOpen(el) {
+  return Boolean(el) && !el.hidden && !el.classList.contains("motion-leave");
+}

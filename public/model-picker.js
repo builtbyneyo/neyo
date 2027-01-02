@@ -1,4 +1,4 @@
-import { showMotion, hideMotion } from "./motion.js";
+import { showMotion, hideMotion, isMotionOpen } from "./motion.js";
 const storageKey = "neyo.selectedModel";
 
 function modelId(value) {
@@ -186,7 +186,7 @@ export function initModelPicker({ pill, label, shortModelName }) {
 
   pill.addEventListener("click", (event) => {
     event.stopPropagation();
-    setOpen(menu.hidden);
+    setOpen(!isMotionOpen(menu));
   });
   backdrop.addEventListener("click", () => setOpen(false));
   document.addEventListener("click", (event) => {

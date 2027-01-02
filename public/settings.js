@@ -284,7 +284,10 @@ export function initSettings({ modelPicker }) {
 
   function open() {
     const menu = document.querySelector("#account-menu");
-    if (menu) menu.hidden = true;
+    if (menu) {
+      menu.hidden = true;
+      menu.classList.remove("motion-enter", "motion-leave");
+    }
     for (const button of document.querySelectorAll('[aria-controls="account-menu"]')) button.setAttribute("aria-expanded", "false");
     showMotion(layer);
     page = phone() ? "main" : "detail";
