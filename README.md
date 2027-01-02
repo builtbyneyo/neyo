@@ -40,6 +40,12 @@ npm start
 
 Then open `http://127.0.0.1:8795`. The sidebar shows the Hermes connection status, the models Hermes offers, and the saved conversations. Sending a message starts a conversation and shows the reply from Hermes.
 
+## Model picker
+
+The composer model button lists the models returned by the configured Hermes server at runtime, from the model options endpoint through the Neyo proxy. Neyo does not ship a model list. If Hermes reports no models, the picker shows "No models available".
+
+Choosing a model stores that choice in this browser and sends it as the model field with the next chat request. The Hermes address is hermesBaseUrl in config.json, or HERMES_BASE_URL. The default is http://127.0.0.1:8642.
+
 ## Checks
 
 ```sh

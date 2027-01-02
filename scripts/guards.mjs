@@ -30,6 +30,11 @@ function isPatchToken(tok) {
 function isPatchEraName(file) {
   return tokens(file).some(isPatchToken);
 }
+function sourcePatchToken(text, ext) {
+  const clean = stripComments(text, ext);
+  if (ext !== '.css') return patchEraToken(clean);
+  return patchEraToken(clean.replace(/(^|[;{])(\s*position\s*:\s*)fixed(?=\s*(?:;|}|$))/g, '$1$2'));
+}
 function patchEraToken(text) {
   return tokens(text).find(isPatchToken);
 }
@@ -150,6 +155,9 @@ function runSelfTests() {
   }
   check('identifier-fix', Boolean(patchEraToken('const chatFix=1')));
   check('identifier-prefix', !patchEraToken('const prefix=1'));
+  check('css-position-fixed', !sourcePatchToken('.a{position: fixed; top: 0}', '.css'));
+  check('css-other-fixed-name', Boolean(sourcePatchToken('.fixed{position: fixed}', '.css')));
+  check('js-fixed-name', Boolean(sourcePatchToken('const fixed = 1;', '.js')));
   return failures;
 }
 const selfFailures = runSelfTests();
@@ -182,7 +190,7 @@ for (const file of files) {
     let text;
     try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
     if (isOver400(text)) errors.push(`over 400 lines: ${file} (${countLines(text)})`);
-    if (SOURCE_EXTS.has(ext) && SELF.has(file) === false && patchEraToken(stripComments(text, ext))) errors.push(`patch-era identifier "${patchEraToken(stripComments(text, ext))}" in ${file}`);
+    if (SOURCE_EXTS.has(ext) && SELF.has(file) === false && sourcePatchToken(text, ext)) errors.push(`patch-era identifier "${sourcePatchToken(text, ext)}" in ${file}`);
   }
 }
 if (stylesheets.length > 1) errors.push(`multiple stylesheets: ${stylesheets.join(', ')}`);

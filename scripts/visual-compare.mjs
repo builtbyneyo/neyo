@@ -69,6 +69,14 @@ const screens = [
   { name: "iphone-dark-chat-long", w: 390, h: 844, theme: "dark", chat: "long", scrollUp: true },
   { name: "desktop-light-chat-history", w: 1920, h: 1072, theme: "light", chat: "history" },
   { name: "iphone-light-chat-history", w: 390, h: 844, theme: "light", chat: "history" },
+  { name: "desktop-light-model-picker", w: 1920, h: 1072, theme: "light", picker: true },
+  { name: "desktop-dark-model-picker", w: 1920, h: 1072, theme: "dark", picker: true },
+  { name: "desktop-light-model-picker-chat", w: 1920, h: 1072, theme: "light", chat: "code-desktop", picker: true },
+  { name: "desktop-dark-model-picker-chat", w: 1920, h: 1072, theme: "dark", chat: "code-desktop", picker: true },
+  { name: "iphone-light-model-picker", w: 390, h: 844, theme: "light", picker: true },
+  { name: "iphone-dark-model-picker", w: 390, h: 844, theme: "dark", picker: true },
+  { name: "iphone-light-model-picker-chat", w: 390, h: 844, theme: "light", chat: "code-phone", picker: true },
+  { name: "iphone-dark-model-picker-chat", w: 390, h: 844, theme: "dark", chat: "code-phone", picker: true },
 ];
 
 const crcTable = new Uint32Array(256);
@@ -172,6 +180,7 @@ async function run() {
   let baseUrl = process.env.NEYO_URL || "";
   let appServer = null, stubServer = null, stubOrigin = "";
   let activeChat = "";
+  let activePicker = false;
   if (!baseUrl) {
     stubServer = createServer((req, res) => {
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -179,7 +188,9 @@ async function run() {
       const chat = stubChatResponse(req.url || "", activeChat);
       if (chat) res.end(JSON.stringify(chat));
       else if (req.url === "/v1/health") res.end(JSON.stringify({ status: "ok", version: "1.1.2" }));
-      else if (req.url === "/api/model/options") res.end(JSON.stringify({ model: "default-model", providers: [{ slug: "local", name: "Local", models: ["default-model"] }] }));
+      else if (req.url === "/api/model/options") res.end(JSON.stringify(activePicker
+        ? { model: "example-cedar", providers: [{ slug: "local", name: "Local", models: ["example-atlas", "example-beacon", "example-cedar", "example-delta", "example-ember"] }] }
+        : { model: "default-model", providers: [{ slug: "local", name: "Local", models: ["default-model"] }] }));
       else res.end(JSON.stringify({ object: "list", data: [] }));
     });
     await new Promise((r) => stubServer.listen(0, "127.0.0.1", r));
@@ -209,6 +220,7 @@ async function run() {
     for (const s of screens) {
       await send("Emulation.setDeviceMetricsOverride", { width: s.w, height: s.h, deviceScaleFactor: 1, mobile: s.w <= 500 });
       await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: s.theme }] });
+      activePicker = Boolean(s.picker);
       if (stubOrigin) await fetch(stubOrigin + "/__chat/" + (s.chat || ""));
       await send("Page.navigate", { url: baseUrl + "/" });
       await sleep(900);
@@ -222,10 +234,12 @@ async function run() {
       }
       await send("Runtime.evaluate", { expression: `(() => {
         localStorage.setItem("neyo.theme", ${JSON.stringify(s.theme)});
+        localStorage.removeItem("neyo.selectedModel");
         document.documentElement.dataset.theme = ${JSON.stringify(s.theme)};
         if (${Boolean(s.collapse)}) document.querySelector("#sidebar-collapse")?.click();
         if (${Boolean(s.drawer)}) document.querySelector("#sidebar-expand")?.click();
         if (${Boolean(s.account)}) document.querySelector("#account-btn")?.click();
+        if (${Boolean(s.picker)}) document.querySelector("#model-pill")?.click();
       })()` });
       if (s.focus || s.typed) {
         const box = await send("Runtime.evaluate", { expression: '(() => { const r = document.querySelector("#input").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()', returnByValue: true });

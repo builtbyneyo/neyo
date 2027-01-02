@@ -2,6 +2,7 @@ import { initTheme } from "./theme.js";
 import { initShell } from "./shell.js";
 import { initSidebar, loadSidebar, chatsAreExpanded, collapsedChatCount, updateChatsToggle } from "./sidebar.js";
 import { clearMessages, initChat, renderMessage, scrollMessagesToEnd, setChatTitle } from "./chat.js";
+import { initModelPicker, selectedModel } from "./model-picker.js";
 
 const statusDot = document.querySelector("#status-dot");
 const statusText = document.querySelector("#status-text");
@@ -14,6 +15,7 @@ const sendBtn = document.querySelector("#send-btn");
 const modelPill = document.querySelector("#model-pill");
 const activeModelEl = document.querySelector("#active-model");
 const newChatBtn = document.querySelector("#new-chat");
+const modelPicker = initModelPicker({ pill: modelPill, label: activeModelEl, shortModelName });
 
 let currentSessionId = null;
 let sessionList = [];
@@ -57,12 +59,7 @@ async function loadHealth() {
 async function loadModels() {
   try {
     const payload = await fetchJson("/hermes/api/model/options");
-    const label = shortModelName(payload?.model);
-    if (activeModelEl) activeModelEl.textContent = label;
-    if (modelPill) {
-      modelPill.hidden = !label;
-      modelPill.title = payload?.model || "";
-    }
+    modelPicker.setCatalog(payload);
   } catch (error) {
     showError("Models unavailable: " + error.message);
   }
@@ -169,7 +166,7 @@ async function handleSubmit() {
     const result = await fetchJson("/hermes/api/sessions/" + encodeURIComponent(currentSessionId) + "/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: text }),
+      body: JSON.stringify(selectedModel() ? { message: text, model: selectedModel() } : { message: text }),
     });
     renderMessage(result?.message?.role || "assistant", result?.message?.content);
   } catch (error) {
