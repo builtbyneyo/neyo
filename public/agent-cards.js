@@ -67,7 +67,7 @@ export function renderControlCard(container, control, { onResolved } = {}) {
   const existing = container.querySelector('.agent-card[data-prompt-id="' + CSS.escape(control.promptId) + '"]');
   if (existing) return existing;
   const elsewhere = document.querySelector('.agent-card[data-prompt-id="' + CSS.escape(control.promptId) + '"]');
-  if (elsewhere) elsewhere.remove();
+  if (elsewhere) { container.appendChild(elsewhere); return elsewhere; }
   const card = document.createElement("section");
   card.className = "agent-card";
   card.setAttribute("role", "group");

@@ -186,7 +186,7 @@ test("Chunk 5a UI: approvals, clarify, reload, stop, error recovery, browsing, s
   await c.send("Page.reload");
   await wait("Boolean(document.querySelector('.session-row[data-id=\"s1\"] .session'))");
   await click('.session-row[data-id="s1"] .session');
-  await wait("document.querySelectorAll('.agent-card[data-state=\"pending\"]').length === 1");
+  await wait("document.querySelectorAll('.agent-card[data-state=\"pending\"]').length === 1 && Boolean(document.querySelector('.agent-btn[data-choice=\"deny\"]'))");
   assert.equal(await run("document.querySelectorAll('.agent-card[data-state=\"pending\"]').length"), 1, "P4-RC06: exactly one pending card after reload");
   await click('.agent-btn[data-choice="deny"]');
   await wait("!document.querySelector('.live-reply') && document.body.textContent.includes('Approved result: deny')");
