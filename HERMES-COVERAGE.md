@@ -167,40 +167,39 @@ Everyday capabilities appear in the main UI. Advanced capabilities appear in set
 | 120 | Back up, restore, and transfer Hermes data | hermes backup; hermes import; ops backup and transfer routes | Settings > Data | 5 |
 | 121 | Import setups from other agents on user request | hermes migrate; hermes import-agent; hermes claw | Settings > Data | 5 |
 | 122 | Logs, system statistics, diagnostics, and doctor | /api/logs; /api/system/stats; /api/ops/doctor; hermes dump; hermes prompt-size | Settings > System | 5 |
-| 123 | Export debugging reports | /api/ops/dump; /api/ops/debug-share; /debug | Settings > System | 5 |
+| 123 | Export debugging reports | /api/ops/dump; /api/ops/debug-share; /debug | Settings > System (local export only; uploads stay off) | 5 |
 | 124 | Session storage recovery and gateway migration | Session storage recovery; /api/gateway/migrate/* | Settings > System | 5 |
 | 125 | Serve other apps through the API server, ACP, MCP server, or subscription proxy | hermes serve; hermes acp; mcp-serve; hermes proxy | Settings > Advanced > Integrations | 5 |
 | 126 | Hermes Cloud machines, agents, portal account, and tool gateway | /api/cloud/*; hermes cloud; hermes portal | Settings > Connections | 5 |
 | 127 | Account billing, subscriptions, and free-tier status | billing.*; subscription.*; free_tier.* | Settings > Account | 5 |
-| 128 | Hermes shared metrics consent | /api/shared-metrics/consent; shared_metrics.* | Settings > Privacy | 5 |
+| 128 | Hermes shared metrics consent | /api/shared-metrics/consent; shared_metrics.* | Settings > Privacy (stays off) | 5 |
 | 129 | Setup wizard and first-run onboarding | hermes setup; setup.status; onboarding.* | First-run setup | 7 |
 | 130 | Install Hermes natively, in containers, or through package managers | Installation docs; hermes pm | Installer; first-run setup | 7 |
 | 131 | Check, apply, and cancel Hermes updates; manage packages and update channels | /api/hermes/update*; hermes update; hermes pm | Settings > Updates | 7 |
 | 132 | Remote and mobile web access | hermes webapp; /api/webapp-access/* | Settings > Remote access | 7 |
 | 133 | Uninstall Hermes | hermes uninstall | Uninstaller | 7 |
 
-## Flagged: equivalents of previously cut features
+## Groups, projects and development
 
 | # | Hermes capability | Hermes source | Neyo location | Phase |
 |---|---|---|---|---|
-| 134 | Group chats and hosted rooms, including invitations and members on other machines | groups.*; room links; bot mode groups | Bots > Groups (pending decision) | 5 |
-| 135 | Projects: named multi-folder workspaces and grouping of chats | projects.*; /api/profiles/projects/tree; hermes project | Sidebar > Projects (pending decision) | 5 |
-| 136 | Implementation plans for building software | /plan | Chat menu > Plan (pending decision) | 5 |
-| 137 | Git status, diffs, commits, branches, pull requests, and worktrees | /api/git/*; hermes worktree; /diff; /worktree | Chat side panel > Code review (pending decision) | 5 |
-| 138 | Verify a project's build, tests, and startup | hermes verify; verification.status | Chat menu > Verify project (pending decision) | 5 |
-| 139 | Live previews of generated pages and artifacts | desktop_ui preview tools; preview.restart | Chat side panel > Preview (pending decision) | 5 |
+| 134 | Group chats and hosted rooms, including invitations and members on other machines | groups.*; room links; bot mode groups | Bots > Groups | 5 |
+| 135 | Projects: named multi-folder workspaces and grouping of chats | projects.*; /api/profiles/projects/tree; hermes project | Sidebar > Projects | 5 |
+| 136 | Implementation plans for building software | /plan | Chat menu > Plan | 5 |
+| 137 | Git status, diffs, commits, branches, pull requests, and worktrees | /api/git/*; hermes worktree; /diff; /worktree | Chat side panel > Code review | 5 |
+| 138 | Verify a project's build, tests, and startup | hermes verify; verification.status | Chat menu > Verify project | 5 |
+| 139 | Live previews of generated pages and artifacts | desktop_ui preview tools; preview.restart | Chat side panel > Preview | 5 |
 
-## Conflicts with standing decisions
+## Decisions
 
-Neyo never asks users to paste tokens, API keys, client IDs, or server addresses. Existing connections already configured in Hermes can still be shown and used. The following need the maintainer's written decision before the Phase 5 gate.
-
-- **Group rooms, Projects, and Build mode:** Hermes has group chats and hosted rooms, projects, and development features close to Build mode: implementation plans, Git review and worktrees, project verification, and live previews. These were previously cut for 1.0. Phase 5 is the proposed phase; they are not built unless the maintainer approves them in writing.
-- **Messaging platforms requiring developer credentials:** Discord, Slack, Google Chat, Microsoft Teams and Teams meetings, Microsoft Graph webhooks, WhatsApp Cloud API, SMS, LINE, Feishu/Lark, DingTalk, WeCom and WeCom Callback, QQ, Yuanbao, Home Assistant, and BlueBubbles require a token, app or client ID, or service credentials. Buzz uses a private key. A2A can use bearer tokens.
-- **Messaging platforms with alternatives or conditions:** Telegram supports Create with QR as well as a manual bot token. WhatsApp, Signal, and Weixin support QR pairing. Photon supports device-code sign-in. Matrix supports username and password as well as an access token. Email may require an app password. ntfy uses an optional token for private topics. The shared relay for Telegram, Discord, and Slack is documented for hosted Team Gateway.
-- **Other credentials:** API-key model providers and tool providers, MCP servers that use API keys or a user-supplied OAuth client, some memory providers and secret managers, webhooks, peer gateways, and access to the Hermes API server. Access keys for the API server remain on the Neyo server and are never shown in the browser.
-- **Free only:** Paid subscriptions, billing, some cloud services, and providers that require payment conflict with this decision unless a free option is available.
-- **No tracking:** Hermes shared metrics and uploaded diagnostics conflict with this decision. Neyo keeps them off.
-- **Fresh start:** Neyo imports no data automatically. Importing chats, bots, or backups happens only when the user requests it.
+- **Scope:** All capabilities mapped in this inventory are included in their assigned phases, including group chats, projects, and development tools (items 134–139).
+- **Sign-in:** Prefer 1-click OAuth, QR, device, or email and password sign-in. Tokens, API keys, client IDs, and server addresses may be entered only in Settings > Advanced, and only when no simpler sign-in exists. Stored secrets stay on the server and are never shown again in the browser.
+- **Messaging platforms using advanced settings:** Discord, Slack, Google Chat, Microsoft Teams and Teams meetings, Microsoft Graph webhooks, WhatsApp Cloud API, SMS, LINE, Feishu/Lark, DingTalk, WeCom and WeCom Callback, QQ, Yuanbao, Home Assistant, and BlueBubbles require a token, app or client ID, or service credentials. Buzz uses a private key. A2A can use bearer tokens.
+- **Messaging platforms with simpler sign-in:** Telegram supports Create with QR; WhatsApp, Signal, and Weixin support QR pairing; Photon supports device-code sign-in; Matrix supports username and password. Use these methods first. Email may require an app password, and ntfy uses an optional token for private topics; enter either only in Settings > Advanced when needed. The shared relay for Telegram, Discord, and Slack is documented for hosted Team Gateway.
+- **Other advanced connections:** API-key model and tool providers, MCP servers that use API keys or a user-supplied OAuth client, some memory providers and secret managers, webhooks, peer gateways, and access to the Hermes API server follow the same sign-in and secret-handling rules.
+- **Cost:** Neyo itself is free. Users may optionally connect paid providers with their own accounts; nothing paid is required.
+- **Privacy:** Hermes shared metrics and uploaded diagnostics stay off.
+- **Imports:** Neyo starts fresh. Imports happen only when the user asks.
 
 ## Internal plumbing excluded
 

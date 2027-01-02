@@ -15,7 +15,7 @@ This is the approved plan for rebuilding Neyo. Each phase ends at a hard gate. N
 - Every root cause of a bug gets a permanent automated check so the bug cannot return. Fixes stay small, with no unused code.
 - Every new screen, in any phase, needs the UI design reviewer's sign-off before it merges.
 - A gate passes only when its named evidence is recorded against the exact commit, the named reviewer signs off, and zero bugs are open.
-- Standing decisions: free only, everything runs inside Hermes, a fresh start with no imported data, no personal data, and the MIT license. Group rooms, Projects, and Build mode are out of scope unless the maintainer approves their Hermes equivalents. Connectors use 1-click OAuth or email and password, never pasted tokens, client IDs, or server addresses. The public voice name is "Neyo Voice".
+- Standing decisions: everything runs inside Hermes, a fresh start with imports only when the user asks, no personal data, and the MIT license. Neyo itself is free; users may optionally connect paid providers with their own accounts, and nothing paid is required. Hermes shared metrics and uploaded diagnostics stay off. Connections prefer 1-click OAuth, QR, device, or email and password sign-in. The public voice name is "Neyo Voice".
 - Every user-facing Hermes capability is covered in [HERMES-COVERAGE.md](HERMES-COVERAGE.md), with no unexplained gaps. Only internal plumbing may be excluded, with a one-line reason. Recheck the inventory for each supported Hermes version. A gate cannot pass with an unmapped item, and each phase's capabilities must be working before its gate passes. Everyday features go in the main UI; advanced features go in settings or menus, following Grok's patterns.
 
 ## Phase 0: Live reference captures (complete)
@@ -54,13 +54,13 @@ Also show what Hermes 1.1.2 provides: reasoning, tool-call progress, approval pr
 
 ## Phase 5: Additional Hermes integration
 
-Build all Phase 5 capabilities in HERMES-COVERAGE.md through Hermes, including the Library, context usage, messaging gateways, and usage and cost analytics. Resolve every flagged conflict with the maintainer in writing before this gate. No new control asks for a pasted token, API key, client ID, or server address.
+Build all Phase 5 capabilities in HERMES-COVERAGE.md through Hermes, including the Library, context usage, messaging gateways, usage and cost analytics, group chats, projects, and the development tools in items 134–139.
 
 **Gate:** Evidence: integration test results for every Phase 5 capability in HERMES-COVERAGE.md, the rechecked inventory, and the security review. Sign-off: QA and the security reviewer, plus the UI design reviewer for each new screen. Zero open bugs.
 
 ## Phase 6: Security hardening
 
-Add and verify Content Security Policy, origin checks, link sanitization, safe image loading, and passcode flows, each with permanent tests. Neyo listens on localhost by default. Any non-local or remote access requires sign-in before any page or API responds, except the sign-in page and its assets. Sign-in attempts are rate limited, uploaded files are handled safely, and a sign-out stays revoked after a restart.
+Add and verify Content Security Policy, origin checks, link sanitization, safe image loading, and passcode flows, each with permanent tests. Neyo listens on localhost by default. Any non-local or remote access requires sign-in before any page or API responds, except the sign-in page and its assets. Sign-in attempts are rate limited, uploaded files are handled safely, and a sign-out stays revoked after a restart. Tokens, API keys, client IDs, and server addresses may be entered only in an advanced settings area, and only when no simpler sign-in exists. Stored secrets stay on the server and are never shown again in the browser.
 
 **Gate:** Evidence: the list of security tests, each running on every pull request. Sign-off: the security reviewer. Zero failures and zero open bugs.
 
