@@ -2,6 +2,8 @@ import { DEFAULT_TONE, hermesHeaders, hermesJson, redact } from "./hermes.mjs";
 import { hermesDefaultModel } from "./defaults.mjs";
 import { createStreamRedactor, redactSecrets, redactValue, secretList } from "./redact.mjs";
 import { streamWebappTurn, webappConfigured } from "./webapp.mjs";
+import { applyPendingTrim } from "./branch-trim.mjs";
+import { publicData, upstreamPath } from "./branch-state.mjs";
 
 const KEEP_MS = 60 * 60 * 1000;
 const MAX_EVENTS = 20000;
@@ -149,6 +151,13 @@ async function runTurn(config, store, turn, input) {
       store.bySession.set(id, turn.id);
       push(turn, "neyo.session", { sessionId: id });
     }
+    if (turn.stopped) return finish(turn, "cancelled");
+    const trim = await applyPendingTrim(config, turn.sessionId);
+    if (!trim.ok) {
+      turn.error = "Could not prepare this branched chat. Try again.";
+      push(turn, "neyo.error", { message: turn.error, stored: false, detail: String(trim.error || "") });
+      return finish(turn, "failed");
+    }
     if (input.attachmentIds?.length && store.attachments) {
       let ordinal = input.newSession ? 0 : null;
       if (ordinal === null) {
@@ -191,7 +200,7 @@ async function runTurn(config, store, turn, input) {
     const body = { message: buildHermesMessage(turn.message, input.attachments), system_message: DEFAULT_TONE };
     if (input.model) body.model = input.model;
     if (input.reasoningEffort) body.model_options = { reasoning: input.reasoningEffort === "none" ? { enabled: false } : { enabled: true, effort: input.reasoningEffort } };
-    const response = await fetch(config.hermesBaseUrl + "/api/sessions/" + encodeURIComponent(turn.sessionId) + "/chat/stream", {
+    const response = await fetch(config.hermesBaseUrl + upstreamPath(config, "/api/sessions/" + encodeURIComponent(turn.sessionId) + "/chat/stream"), {
       method: "POST",
       headers: hermesHeaders(config, { "Content-Type": "application/json", Accept: "text/event-stream" }),
       body: JSON.stringify(body),
@@ -210,7 +219,7 @@ async function runTurn(config, store, turn, input) {
     let terminal = "";
     const onFrame = (event, raw) => {
       let data = {};
-      try { data = JSON.parse(redact(config, raw)); } catch { return; }
+      try { data = publicData(config, JSON.parse(redact(config, raw))); } catch { return; }
       if (typeof data.run_id === "string") turn.runId = data.run_id;
       if (event === "done") return;
       if (event.startsWith("run.") && event !== "run.started") terminal = event.slice(4);

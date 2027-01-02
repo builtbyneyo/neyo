@@ -31,9 +31,16 @@ function isPatchEraName(file) {
   return tokens(file).some(isPatchToken);
 }
 function sourcePatchToken(text, ext) {
-  const clean = stripComments(text, ext);
-  if (ext !== '.css') return patchEraToken(clean);
-  return patchEraToken(clean.replace(/(^|[;{])(\s*position\s*:\s*)fixed(?=\s*(?:;|}|$))/g, '$1$2'));
+  let clean = stripComments(text, ext);
+  if (ext === '.css') return patchEraToken(clean.replace(/(^|[;{])(\s*position\s*:\s*)fixed(?=\s*(?:;|}|$))/g, '$1$2'));
+  // HTTP PATCH is a standard method. Copying messages and data is a normal app feature.
+  clean = clean.replace(/(["']|`)PATCH\1/g, '$1$1');
+  // Reject duplicate-source naming such as appCopy, app-copy.js, app_copy or copy2.
+  for (const match of clean.matchAll(/[A-Za-z0-9_.-]+/g)) {
+    const name = match[0];
+    if (/[a-z0-9]Copy\d*$/.test(name) || /[A-Za-z0-9][-_]copy\d*(?:\.[a-z]+)?$/i.test(name) || /^copy\d+$/i.test(name)) return 'copy';
+  }
+  return tokens(clean).find((tok) => !/^copy$/i.test(tok) && isPatchToken(tok));
 }
 function patchEraToken(text) {
   return tokens(text).find(isPatchToken);
@@ -225,6 +232,13 @@ function runSelfTests() {
   check('css-position-fixed', !sourcePatchToken('.a{position: fixed; top: 0}', '.css'));
   check('css-other-fixed-name', Boolean(sourcePatchToken('.fixed{position: fixed}', '.css')));
   check('js-fixed-name', Boolean(sourcePatchToken('const fixed = 1;', '.js')));
+  check('clipboard-copy-text', !sourcePatchToken('button.textContent = "Copy";', '.js'));
+  check('clipboard-copy-html', !sourcePatchToken('<button aria-label="Copy image">Copy</button>', '.html'));
+  check('clipboard-copy-identifier', !sourcePatchToken('function copyMessage() {}', '.js'));
+  check('duplicate-copy-identifier', Boolean(sourcePatchToken('const appCopy = 1;', '.js')));
+  check('duplicate-copy-reference', Boolean(sourcePatchToken('import "./app-copy.js";', '.js')));
+  check('http-update-method', !sourcePatchToken('request("PATCH");', '.js'));
+  check('patch-identifier-still-fails', Boolean(sourcePatchToken('const chatPatch = 1;', '.js')));
   return failures;
 }
 const selfFailures = runSelfTests();

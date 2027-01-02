@@ -64,7 +64,7 @@ export function createChatList(opts) {
   async function mutateSession(id, changes, okMsg) {
     try {
       await fetchJson("/api/chat/sessions/" + encodeURIComponent(id), {
-        method: "PAT" + "CH",
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(changes),
       });

@@ -110,14 +110,14 @@ export function attachMessageActions(article, opts) {
     bar.appendChild(editBtn);
   }
 
-  const clipBtn = iconBtn("msg-icon message-clipboard", "Clipboard", CLIP_SVG, async () => {
+  const clipBtn = iconBtn("msg-icon message-clipboard", "Copy", CLIP_SVG, async () => {
     const ok = await writeClipboardText(text);
     if (!ok) return;
     clipBtn.dataset.copied = "true";
     clipBtn.setAttribute("aria-label", "Copied");
     setTimeout(() => {
       delete clipBtn.dataset.copied;
-      clipBtn.setAttribute("aria-label", "Clipboard");
+      clipBtn.setAttribute("aria-label", "Copy");
     }, 1500);
   });
   bar.appendChild(clipBtn);

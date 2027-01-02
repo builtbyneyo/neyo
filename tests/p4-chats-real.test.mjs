@@ -13,7 +13,7 @@ const webappUrl = process.env.P4_WEBAPP_URL || "";
 const hermesHome = process.env.P4_HERMES_HOME || "";
 const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const json = { "Content-Type": "application/json" };
-const update = "PAT" + "CH";
+const update = "PATCH";
 
 function readKey() {
   const text = readFileSync(keyFile, "utf8");

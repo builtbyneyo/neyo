@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { hermesJson } from "./hermes.mjs";
 import { webappConfigured, webappRpc } from "./webapp.mjs";
+import { setBranchState, upstreamMessageId } from "./branch-state.mjs";
 
 export async function mutateSession(config, sessionId, operation, payload = {}) {
   if (!webappConfigured(config)) return { ok: false, error: "webapp_unavailable" };
@@ -33,25 +34,8 @@ export async function uniqueBranchTitle(config, baseTitle) {
   return base + " branch " + Date.now().toString(36);
 }
 
-async function rewindFork(config, sessionId, targetId) {
-  let rew = await mutateSession(config, sessionId, "rewind", { target_message_id: Number(targetId) });
-  if (!rew.ok && String(rew.error || "").includes("session_read_only")) {
-    const bind = await hermesJson(
-      config,
-      "POST",
-      "/api/sessions/" + encodeURIComponent(sessionId) + "/chat",
-      { message: ".", max_tokens: 1 },
-      30000,
-    );
-    if (bind.status !== 200 && bind.status !== 201) {
-      return { ok: false, error: bind.data?.error?.code || "branch_bind_failed" };
-    }
-    rew = await mutateSession(config, sessionId, "rewind", { target_message_id: Number(targetId) });
-  }
-  return rew;
-}
-
-export async function forkBranch(config, sessionId, messageId) {
+export async function forkBranch(config, sessionId, requestedMessageId) {
+  const messageId = upstreamMessageId(config, sessionId, requestedMessageId);
   const msgRes = await hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(sessionId) + "/messages?order=oldest");
   if (msgRes.status !== 200) return { ok: false, status: msgRes.status, error: "session_not_found" };
   const messages = Array.isArray(msgRes.data?.data) ? msgRes.data.data : Array.isArray(msgRes.data?.messages) ? msgRes.data.messages : [];
@@ -80,10 +64,18 @@ export async function forkBranch(config, sessionId, messageId) {
     await hermesJson(config, "DELETE", "/api/sessions/" + encodeURIComponent(newId)).catch(() => {});
     return { ok: false, status: 502, error: "branch_trim_target_missing" };
   }
-  const rew = await rewindFork(config, newId, targetRow.id);
-  if (!rew.ok) {
+  const kept = fMsgs.slice(0, cutIndex);
+  const last = [...kept].reverse().find((m) => m.role === "user" || m.role === "assistant");
+  try {
+    setBranchState(config, newId, {
+      parent: sessionId,
+      kept: kept.map((m) => Number(m.id)),
+      target: Number(targetRow.id),
+      preview: typeof last?.content === "string" ? last.content.slice(0, 160) : "",
+    });
+  } catch {
     await hermesJson(config, "DELETE", "/api/sessions/" + encodeURIComponent(newId)).catch(() => {});
-    return { ok: false, status: 502, error: rew.error || "rewind_failed" };
+    return { ok: false, status: 500, error: "branch_state_write_failed" };
   }
   return { ok: true, sessionId: newId, title, trimmed: true, userCount };
 }

@@ -163,7 +163,7 @@ function createCodeBlock(langRaw, codeText) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "code-clipboard";
-  button.setAttribute("aria-label", "Clipboard");
+  button.setAttribute("aria-label", "Copy code");
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   [["width", "14"], ["height", "14"], ["viewBox", "0 0 14 14"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "1.35"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"], ["aria-hidden", "true"]].forEach(([k, v]) => svg.setAttribute(k, v));
@@ -202,7 +202,7 @@ function createCodeBlock(langRaw, codeText) {
     button.setAttribute("aria-label", "Copied");
     setTimeout(() => {
       delete button.dataset.copied;
-      button.setAttribute("aria-label", "Clipboard");
+      button.setAttribute("aria-label", "Copy code");
     }, 1500);
   });
   figcaption.appendChild(langSpan);

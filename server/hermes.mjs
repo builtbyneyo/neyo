@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { publicResponse, translateBody, upstreamPath } from "./branch-state.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -35,18 +36,21 @@ export function redact(config, text) {
   return config.hermesApiKey ? String(text).split(config.hermesApiKey).join("[redacted]") : String(text);
 }
 
-export async function hermesJson(config, method, upstreamPath, body, timeoutMs = 20000) {
+export async function hermesJson(config, method, requestPath, body, timeoutMs = 20000, raw = false) {
   try {
-    const response = await fetch(config.hermesBaseUrl + upstreamPath, {
+    const response = await fetch(config.hermesBaseUrl + (raw ? requestPath : upstreamPath(config, requestPath)), {
       method,
       headers: hermesHeaders(config, body === undefined ? {} : { "Content-Type": "application/json" }),
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : JSON.stringify(raw ? body : translateBody(config, body)),
       redirect: "manual",
       signal: AbortSignal.timeout(timeoutMs),
     });
     const text = redact(config, await response.text());
     let data = null;
     try { data = JSON.parse(text); } catch {}
+    if (!raw) {
+      data = publicResponse(config, requestPath, data);
+    }
     return { status: response.status, data };
   } catch (error) {
     const timedOut = error.name === "TimeoutError" || error.name === "AbortError";

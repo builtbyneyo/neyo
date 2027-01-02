@@ -67,7 +67,7 @@ function startMockHermes() {
       const id = decodeURIComponent(sMatch[1]);
       if (!sessions.has(id)) return send(404, { error: "not_found" });
       if (req.method === "GET") return send(200, sessions.get(id));
-      if (req.method === ("PAT" + "CH")) {
+      if (req.method === "PATCH") {
         const body = await readJson(req);
         Object.assign(sessions.get(id), body);
         return send(200, sessions.get(id));
@@ -165,7 +165,7 @@ test("P4-R17..22 P4-R37..38 P4-C003..008 P4-E03..04 P4-RC04 chunk 2 server route
   // Rename (Unicode), Pin, Archive, Hide, Mark Unread (P4-R18..21, P4-C007)
   const uni = "Café 🚀 日本語";
   const rRename = await fetch(base + "/api/chat/sessions/s1", {
-    method: "PAT" + "CH",
+    method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ title: uni, pinned: true, unread: true, archived: true, hidden: false }),
   });
@@ -182,7 +182,7 @@ test("P4-R17..22 P4-R37..38 P4-C003..008 P4-E03..04 P4-RC04 chunk 2 server route
     body: JSON.stringify({ messageId: 10 }),
   }).then((r) => r.json());
   assert.equal(rBranch.session_id, "s1_branch");
-  assert.equal(mock.messages.get("s1_branch").length, 1);
+  assert.equal((await fetch(base + "/hermes/api/sessions/s1_branch/messages").then((r) => r.json()).then((d) => d.data || d.messages)).length, 1);
 
   // Export JSON (P4-R38, P4-C003)
   const exp = await fetch(base + "/api/chat/sessions/s1/export").then((r) => r.json());

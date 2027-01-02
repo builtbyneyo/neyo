@@ -10,6 +10,8 @@ import { createDefaults } from "./defaults.mjs";
 import { createAttachmentStore } from "./attachments.mjs";
 import { redactSecrets, secretList } from "./redact.mjs";
 import { guardResponse } from "./response-guard.mjs";
+import { pendingBranch, publicResponse, upstreamPath as mapBranchPath } from "./branch-state.mjs";
+import { applyPendingTrim } from "./branch-trim.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const defaults = { host: "127.0.0.1", port: 8795, hermesBaseUrl: "http://127.0.0.1:8642", hermesApiKey: "", hermesWebappUrl: "", hermesHome: "", hermesWebappToken: "" };
@@ -113,6 +115,15 @@ async function proxy(req, res, config, rawPath, search) {
   }
   const body = await readBody(req);
   if (body === null) return sendJson(res, 413, { error: "body_too_large" });
+  const chat = upstreamPath.match(/^\/api\/sessions\/([^/]+)\/chat$/);
+  if (chat && req.method === "POST" && pendingBranch(config, chat[1])) {
+    try {
+      const parsed = JSON.parse(body.toString("utf8"));
+      if (!parsed || typeof parsed.message !== "string" || !parsed.message.trim()) return sendJson(res, 400, { error: "invalid_body" });
+    } catch { return sendJson(res, 400, { error: "invalid_body" }); }
+    const trim = await applyPendingTrim(config, chat[1]);
+    if (!trim.ok) return sendJson(res, 502, { error: "branch_trim_failed" });
+  }
 
   const headers = { Accept: "application/json" };
   if (config.hermesApiKey) headers.Authorization = "Bearer " + config.hermesApiKey;
@@ -123,7 +134,7 @@ async function proxy(req, res, config, rawPath, search) {
   let type;
   let text;
   try {
-    const upstream = await fetch(config.hermesBaseUrl + upstreamPath + search, {
+    const upstream = await fetch(config.hermesBaseUrl + mapBranchPath(config, upstreamPath) + search, {
       method: req.method,
       headers,
       body: hasBody ? body : undefined,
@@ -138,6 +149,14 @@ async function proxy(req, res, config, rawPath, search) {
     return sendJson(res, timedOut ? 504 : 502, { error: timedOut ? "timeout" : "hermes_unreachable" });
   }
   text = redactSecrets(secretList(config), text);
+  try {
+    const parsed = JSON.parse(text);
+    const safe = publicResponse(config, upstreamPath, parsed);
+    const rewritten = JSON.stringify(safe);
+    if (rewritten !== JSON.stringify(parsed)) text = rewritten;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) return sendJson(res, 500, { error: "branch_state_unavailable" });
+  }
   send(res, status, type, text);
 }
 

@@ -4,6 +4,8 @@ import path from "node:path";
 import { SESSION_ID, hermesJson } from "./hermes.mjs";
 import { fallbackSearch, forkBranch, mutateSession } from "./chat-branch.mjs";
 import { resolveUnknownExecutions, webappConfigured, webappJson, webappRpc } from "./webapp.mjs";
+import { applyPendingTrim } from "./branch-trim.mjs";
+import { pendingBranch, readBranches, setBranchState, upstreamMessageId } from "./branch-state.mjs";
 
 const SESSION_UPDATE_KEYS = ["title", "pinned", "archived", "hidden", "unread"];
 
@@ -107,7 +109,7 @@ async function listAllSessions(config) {
 }
 
 async function handleRewind(config, sessionId, body, store) {
-  const targetMessageId = body.targetMessageId ? Number(body.targetMessageId) : null;
+  const targetMessageId = body.targetMessageId ? Number(upstreamMessageId(config, sessionId, body.targetMessageId)) : null;
   if (targetMessageId !== null && (!Number.isInteger(targetMessageId) || targetMessageId <= 0)) {
     return { status: 400, data: { error: "invalid_target_message_id" } };
   }
@@ -128,7 +130,14 @@ async function handleRewind(config, sessionId, body, store) {
   if (!webappConfigured(config)) {
     return { status: 501, data: { error: "rewind_requires_hermes_webapp", message: "Rewind needs the Hermes web app." } };
   }
-  const mut = await mutateSession(config, sessionId, "rewind", { target_message_id: Number(target.id) });
+  const pending = pendingBranch(config, sessionId);
+  if (pending) {
+    const kept = messages.slice(0, targetIdx).map((m) => Number(m.id));
+    setBranchState(config, sessionId, { ...pending, kept, target: Number(target.id) });
+  }
+  const mut = pending
+    ? { ok: true }
+    : await mutateSession(config, sessionId, "rewind", { target_message_id: Number(target.id) });
   if (!mut.ok) {
     return { status: 502, data: { error: "rewind_failed", message: mut.error || "Hermes could not rewind this chat." } };
   }
@@ -148,7 +157,21 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
     if (q.length > 200) return json(res, 400, { error: "query_too_long" }), true;
     if (webappConfigured(config)) {
       const r = await webappJson(config, "GET", "/api/sessions/search?q=" + encodeURIComponent(q));
-      if (r.status === 200 && r.data) return json(res, 200, r.data), true;
+      if (r.status === 200 && r.data) {
+        const pending = Object.entries(readBranches(config)).filter(([, s]) => !s.replacement).map(([id]) => id);
+        if (pending.length) {
+          const local = await fallbackSearch(config, q, SESSION_ID);
+          if (local.status !== 200) return json(res, local.status || 502, { error: "search_failed" }), true;
+          const out = { ...r.data };
+          for (const k of ["results", "sessions", "data"]) {
+            if (!Array.isArray(out[k])) continue;
+            out[k] = out[k].filter((x) => !pending.includes(String(x.session_id || x.id || "")));
+            out[k].push(...(local.data?.results || []).filter((x) => pending.includes(String(x.session_id))));
+          }
+          return json(res, 200, out), true;
+        }
+        return json(res, 200, r.data), true;
+      }
     }
     const fb = await fallbackSearch(config, q, SESSION_ID);
     return json(res, fb.status, fb.data ?? { error: "search_failed" }), true;
@@ -238,12 +261,12 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
   if (single) {
     const id = decodeURIComponent(single[1]);
     if (!SESSION_ID.test(id)) return json(res, 400, { error: "invalid_session_id" }), true;
-    if (req.method === ("PAT" + "CH")) {
+    if (req.method === "PATCH") {
       const body = await readJson(req, 4096);
       if (body.error) return json(res, body.error, { error: "invalid_body" }), true;
       const changes = parseUpdate(body.value, onlyKeys);
       if (!changes) return json(res, 400, { error: "invalid_update" }), true;
-      const r = await hermesJson(config, ("PAT" + "CH"), "/api/sessions/" + encodeURIComponent(id), changes);
+      const r = await hermesJson(config, "PATCH", "/api/sessions/" + encodeURIComponent(id), changes);
       if (r.status === 200 && "hidden" in changes) {
         const map = readHidden(config);
         if (changes.hidden) map[id] = { id, title: r.data?.session?.title || r.data?.title || "" };
@@ -292,6 +315,10 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
     if (kind === "save") {
       if (!onlyKeys(body.value, [])) return json(res, 400, { error: "invalid_body" }), true;
       if (!webappConfigured(config)) return json(res, 501, { error: "save_requires_hermes_webapp", detail: "Saving to Hermes requires Hermes's local webapp service." }), true;
+      if (pendingBranch(config, id)) {
+        const trim = await applyPendingTrim(config, id);
+        if (!trim.ok) return json(res, 502, { error: "branch_trim_failed" }), true;
+      }
       const saved = await webappRpc(config, "session.save", { session_id: id });
       if (!saved.ok) return json(res, saved.unavailable ? 502 : 400, { error: saved.error || "save_failed" }), true;
       return json(res, 200, { saved: true, ...saved.result }), true;

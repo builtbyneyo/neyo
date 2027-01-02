@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { publicData, publicResponse, translateBody, upstreamId, upstreamMessageId, upstreamPath } from "./branch-state.mjs";
 
 export function readWebappToken(config) {
   if (config.hermesWebappToken) return String(config.hermesWebappToken).trim();
@@ -22,22 +23,26 @@ export function redactWebapp(config, text) {
   return token ? String(text).split(token).join("[redacted]") : String(text);
 }
 
-export async function webappJson(config, method, upstreamPath, body, timeoutMs = 15000) {
+export async function webappJson(config, method, requestPath, body, timeoutMs = 15000, raw = false) {
   const token = readWebappToken(config);
   if (!config.hermesWebappUrl || !token) return { status: 0, data: null, unavailable: true };
   try {
     const headers = { Accept: "application/json", "X-Hermes-Session-Token": token };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    const response = await fetch(config.hermesWebappUrl + upstreamPath, {
+    const response = await fetch(config.hermesWebappUrl + (raw ? requestPath : upstreamPath(config, requestPath)), {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : JSON.stringify(raw ? body : translateBody(config, body)),
       redirect: "manual",
       signal: AbortSignal.timeout(timeoutMs),
     });
     const text = redactWebapp(config, await response.text());
     let data = null;
     try { data = JSON.parse(text); } catch {}
+    if (!raw && data !== null) {
+      data = publicResponse(config, requestPath, data);
+      return { status: response.status, data, rawText: JSON.stringify(data) };
+    }
     return { status: response.status, data, rawText: text };
   } catch (error) {
     const timedOut = error.name === "TimeoutError" || error.name === "AbortError";
@@ -49,7 +54,13 @@ function wsUrl(config, token) {
   return config.hermesWebappUrl.replace(/^http/i, "ws") + "/api/ws?token=" + encodeURIComponent(token);
 }
 
-export async function webappRpc(config, method, params = {}, timeoutMs = 15000) {
+export async function webappRpc(config, method, inputParams = {}, timeoutMs = 15000) {
+  const params = translateBody(config, inputParams);
+  if (inputParams?.payload && typeof inputParams.payload === "object" && inputParams.session_id) {
+    const p = { ...inputParams.payload };
+    if (p.target_message_id !== undefined) p.target_message_id = Number(upstreamMessageId(config, inputParams.session_id, p.target_message_id));
+    params.payload = p;
+  }
   const token = readWebappToken(config);
   if (!config.hermesWebappUrl || !token || typeof WebSocket !== "function") {
     return { ok: false, unavailable: true, error: "webapp_unavailable" };
@@ -74,7 +85,10 @@ export async function webappRpc(config, method, params = {}, timeoutMs = 15000) 
       try { msg = JSON.parse(String(ev.data)); } catch { return; }
       if (msg.id !== id) return;
       if (msg.error) finish({ ok: false, error: msg.error.message || "rpc_error", data: msg.error.data || null, code: msg.error.code });
-      else finish({ ok: true, result: msg.result });
+      else {
+          try { finish({ ok: true, result: publicData(config, msg.result) }); }
+          catch { finish({ ok: false, error: "branch_state_unavailable" }); }
+        }
     });
     ws.addEventListener("error", () => finish({ ok: false, unavailable: true, error: "ws_error" }), { once: true });
     ws.addEventListener("close", () => finish({ ok: false, error: "ws_closed" }), { once: true });

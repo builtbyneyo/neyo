@@ -316,7 +316,7 @@ test("QA-1 S01 single response choke point redacts canary secret on every route 
   assert.ok(!sseText.includes(h.canarySecret), "canary leaked on SSE stream");
 });
 
-test("QA-2 & QA-5 branches use Hermes fork, get unique titles, trim via rewind, and are continuable", async (t) => {
+test("QA-2 & QA-5 branches use Hermes fork, get unique titles, defer trimming, and are continuable", async (t) => {
   const h = await startHarness();
   t.after(() => h.close());
   const b1 = await fetch(h.baseUrl + "/api/chat/sessions/api_alpha/branch", {
@@ -327,7 +327,9 @@ test("QA-2 & QA-5 branches use Hermes fork, get unique titles, trim via rewind, 
   assert.equal(b1.status, 201);
   const d1 = await b1.json();
   assert.equal(d1.title, "Alpha Chat branch");
-  assert.equal((h.messages.get(d1.session_id) || []).length, 2, "branch from message 2 must trim later messages via rewind");
+  const visible = await fetch(h.baseUrl + "/hermes/api/sessions/" + encodeURIComponent(d1.session_id) + "/messages").then((r) => r.json());
+  assert.equal((visible.data || visible.messages || []).length, 2, "branch from message 2 must show only the retained messages");
+  assert.equal((h.messages.get(d1.session_id) || []).length, 4, "Hermes trim waits for the first real turn");
 
   const b2 = await fetch(h.baseUrl + "/api/chat/sessions/api_alpha/branch", {
     method: "POST",
@@ -340,6 +342,7 @@ test("QA-2 & QA-5 branches use Hermes fork, get unique titles, trim via rewind, 
 
   const cont = await fetch(h.baseUrl + "/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turnId: "turn_test_000" + (6), sessionId: d1.session_id, message: "continue branch" }) });
   await cont.text(); assert.ok(cont.status === 200 || cont.status === 201 || cont.status === 202, "branched chat must be continuable");
+  assert.equal((h.messages.get(d1.session_id) || []).length, 4, "first turn trims to two messages and adds two");
 });
 
 test("QA-3 hard-kill unknown_execution recovery unlocks chat via Discard and Delete", async (t) => {

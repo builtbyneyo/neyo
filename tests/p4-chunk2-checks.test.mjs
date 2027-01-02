@@ -9,7 +9,7 @@ import { createNeyoServer } from "../server/index.mjs";
 import { attachMutationSocket } from "./mock-mutation-socket.mjs";
 
 const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)));
-const UPDATE = "PAT" + "CH";
+const UPDATE = "PATCH";
 
 function readJson(req) {
   return new Promise((resolve) => {
@@ -245,11 +245,12 @@ test("P4-C004 rewind returns the target user prompt without duplicating it", asy
 });
 
 test("P4-C005 branch from an earlier message keeps history only through that message", async (t) => {
-  const { call, mock } = await boot(t);
+  const { call, mock, base } = await boot(t);
   const res = await call("/api/chat/sessions/titlehit/branch", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ messageId: 1 }) });
   const id = res.data.session_id;
   assert.ok(id);
-  assert.equal(mock.messages.get(id).length, 1);
+  const visible = await fetch(base + "/hermes/api/sessions/" + encodeURIComponent(id) + "/messages").then((r) => r.json());
+  assert.equal((visible.data || visible.messages).length, 1);
   assert.equal(mock.messages.get("titlehit").length, 2);
 });
 

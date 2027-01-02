@@ -53,7 +53,7 @@ function mockHermesUi() {
       const id = decodeURIComponent(sMatch[1]);
       if (!sessions.has(id)) return send(404, { error: "not_found" });
       if (req.method === "GET") return send(200, sessions.get(id));
-      if (req.method === ("PAT" + "CH")) {
+      if (req.method === "PATCH") {
         if (failNextUpdate) { failNextUpdate = false; return send(500, { error: "write_failed" }); }
         Object.assign(sessions.get(id), await readJson(req));
         return send(200, sessions.get(id));
