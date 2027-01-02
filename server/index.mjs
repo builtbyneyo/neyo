@@ -9,7 +9,7 @@ import { createTurnStore } from "./turns.mjs";
 import { createDefaults } from "./defaults.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const defaults = { host: "127.0.0.1", port: 8795, hermesBaseUrl: "http://127.0.0.1:8642", hermesApiKey: "" };
+const defaults = { host: "127.0.0.1", port: 8795, hermesBaseUrl: "http://127.0.0.1:8642", hermesApiKey: "", hermesWebappUrl: "", hermesHome: "", hermesWebappToken: "" };
 const maxBodyBytes = 1024 * 1024;
 const sessionId = "[A-Za-z0-9_-]{1,200}";
 
@@ -56,12 +56,18 @@ export function loadConfig(options = {}) {
   if (env.NEYO_PORT) config.port = Number(env.NEYO_PORT);
   if (env.HERMES_BASE_URL) config.hermesBaseUrl = env.HERMES_BASE_URL;
   if (env.HERMES_API_KEY) config.hermesApiKey = env.HERMES_API_KEY;
-  for (const key of ["host", "port", "hermesBaseUrl", "hermesApiKey", "upstreamTimeoutMs", "userLabel"]) {
+  if (env.HERMES_WEBAPP_URL) config.hermesWebappUrl = env.HERMES_WEBAPP_URL;
+  if (env.HERMES_HOME) config.hermesHome = env.HERMES_HOME;
+  if (env.HERMES_WEBAPP_TOKEN) config.hermesWebappToken = env.HERMES_WEBAPP_TOKEN;
+  for (const key of ["host", "port", "hermesBaseUrl", "hermesApiKey", "hermesWebappUrl", "hermesHome", "hermesWebappToken", "upstreamTimeoutMs", "userLabel"]) {
     if (options[key] !== undefined) config[key] = options[key];
   }
   config.port = Number(config.port);
   config.hermesBaseUrl = String(config.hermesBaseUrl).replace(/\/+$/, "");
   config.hermesApiKey = String(config.hermesApiKey || "");
+  config.hermesWebappUrl = String(config.hermesWebappUrl || "").replace(/\/+$/, "");
+  config.hermesHome = String(config.hermesHome || "");
+  config.hermesWebappToken = String(config.hermesWebappToken || "");
   config.upstreamTimeoutMs = Number(config.upstreamTimeoutMs) || 300000;
   config.publicDir = path.join(rootDir, "public");
   return config;

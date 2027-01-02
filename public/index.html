@@ -25,6 +25,10 @@
       <span class="new-chat-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></span>
       <span>New chat</span>
     </button>
+    <div id="chat-search-wrap" hidden>
+      <input id="chat-search" type="search" placeholder="Search chats..." aria-label="Search chats" autocomplete="off">
+      <button id="chat-search-clear" type="button" aria-label="Clear search" hidden>&times;</button>
+    </div>
     <div class="sidebar-body">
       <section id="bots-section" hidden>
         <h2 class="section-heading">Bots</h2>
@@ -32,7 +36,24 @@
         <button id="bots-toggle" class="show-more" type="button" hidden>Show more</button>
       </section>
       <section id="chats-section">
-        <h2 class="section-heading">Chats</h2>
+        <div class="chats-head">
+          <h2 class="section-heading">Chats</h2>
+          <div class="chats-tools">
+            <button id="chats-select-btn" class="chats-tool-btn" type="button" aria-pressed="false" aria-label="Select chats">Select</button>
+            <button id="chats-empty-btn" class="chats-tool-btn" type="button" hidden aria-label="Delete empty chats">Clean empty</button>
+          </div>
+        </div>
+        <div id="chats-filter" role="tablist" aria-label="Chat filter">
+          <button class="filter-tab" type="button" role="tab" data-filter="active" aria-selected="true">Active</button>
+          <button class="filter-tab" type="button" role="tab" data-filter="archived" aria-selected="false">Archived</button>
+          <button class="filter-tab" type="button" role="tab" data-filter="hidden" aria-selected="false">Hidden</button>
+        </div>
+        <div id="bulk-bar" hidden>
+          <span id="bulk-count">0 selected</span>
+          <button id="bulk-delete-btn" class="danger-btn" type="button">Delete</button>
+          <button id="bulk-cancel-btn" type="button">Cancel</button>
+        </div>
+        <p id="chat-search-empty" class="sidebar-empty" hidden>No chats found.</p>
         <div id="sessions" class="session-list"></div>
         <button id="chats-toggle" class="show-more" type="button" hidden>Show more</button>
       </section>
@@ -73,8 +94,8 @@
         <span class="mode-label"><svg class="brand-mark" viewBox="0 0 512 512" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="14" d="M392.6 139.64 A179.5 179.5 0 1 1 194.7 86.61"/><circle fill="currentColor" cx="333.5" cy="88.5" r="15"/><path fill="currentColor" d="M163 156H201L317 310.7L317 156H349L349 356H311L195 200L195 356H163Z"/></svg><span>Neyo</span></span>
       </div>
     </header>
-    <div id="hermes-banner" role="status" hidden></div>
     <section id="chat" data-mode="home">
+      <div id="hermes-banner" role="status" hidden></div>
       <div id="home-header">
         <h1 id="home-heading">What's on the agenda today?</h1>
       </div>
@@ -120,7 +141,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 9v6M8 5v14M12 3v18M16 6v12M20 9v6"/></svg>
           </button>
           <button id="stop-btn" type="button" aria-label="Stop" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5" fill="currentColor"/></svg>
           </button>
           <button id="send-btn" type="submit" aria-label="Send" hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19L12 5M5 12l7-7 7 7"/></svg>
@@ -141,5 +162,20 @@
     </section>
   </main>
 </div>
+<div id="session-menu" role="menu" aria-label="Chat actions" hidden></div>
+<div id="chat-dialog-backdrop" hidden>
+  <div id="chat-dialog" role="dialog" aria-modal="true" aria-labelledby="chat-dialog-title">
+    <h2 id="chat-dialog-title"></h2>
+    <p id="chat-dialog-desc" hidden></p>
+    <input id="chat-dialog-input" type="text" maxlength="200" hidden>
+    <p id="chat-dialog-err" role="alert" hidden></p>
+    <div class="chat-dialog-actions">
+      <button id="chat-dialog-cancel" type="button">Cancel</button>
+      <button id="chat-dialog-confirm" type="button">Confirm</button>
+    </div>
+  </div>
+</div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<div id="sr-status" class="sr-only" aria-live="polite"></div>
 </body>
 </html>

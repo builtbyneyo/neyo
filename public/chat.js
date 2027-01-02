@@ -1,4 +1,5 @@
 import { renderMarkdown } from "./markdown.js";
+import { attachMessageActions } from "./chat-actions.js";
 
 const messagesEl = document.querySelector("#messages");
 const titleEl = document.querySelector("#chat-title");
@@ -11,67 +12,6 @@ function textOf(content) {
   if (Array.isArray(content)) return content.map(textOf).join("");
   if (content && typeof content === "object") return textOf(content.text ?? content.content ?? "");
   return "";
-}
-
-function clipboardIcon() {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 12 12");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.15");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-  rect.setAttribute("x", "2.6");
-  rect.setAttribute("y", "0.6");
-  rect.setAttribute("width", "8.8");
-  rect.setAttribute("height", "8.8");
-  rect.setAttribute("rx", "1.5");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", "M8.1 11.2H1.4Q0.6 11.2 0.6 10.4V 3.7");
-  svg.append(rect, path);
-  return svg;
-}
-
-async function writeClipboard(text, button) {
-  try {
-    await navigator.clipboard.writeText(text);
-    button.dataset.copied = "true";
-    button.setAttribute("aria-label", "Copied");
-    setTimeout(() => {
-      delete button.dataset.copied;
-      button.setAttribute("aria-label", "Clipboard");
-    }, 1500);
-  } catch {
-    button.setAttribute("aria-label", "Clipboard");
-  }
-}
-
-function articleText(button) {
-  const body = button.closest(".message")?.querySelector(".message-body");
-  if (!body) return "";
-  const clone = body.cloneNode(true);
-  clone.querySelectorAll(".code-head").forEach((head) => head.remove());
-  clone.style.position = "absolute";
-  clone.style.left = "-9999px";
-  document.body.appendChild(clone);
-  const text = clone.innerText;
-  clone.remove();
-  return text;
-}
-
-function actionRow(text) {
-  const row = document.createElement("div");
-  row.className = "message-actions";
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "message-clipboard";
-  button.setAttribute("aria-label", "Clipboard");
-  button.appendChild(clipboardIcon());
-  button.addEventListener("click", () => writeClipboard(articleText(button), button));
-  row.appendChild(button);
-  return row;
 }
 
 export function setChatTitle(title) {
@@ -94,6 +34,7 @@ export function renderMessage(role, content, extra = {}) {
   const article = document.createElement("article");
   article.className = "message";
   article.dataset.role = role;
+  if (extra.messageId) article.dataset.messageId = String(extra.messageId);
   if (role === "user") {
     const body = document.createElement("div");
     body.className = "message-bubble";
@@ -103,8 +44,16 @@ export function renderMessage(role, content, extra = {}) {
     const body = document.createElement("div");
     body.className = "message-body";
     body.appendChild(renderMarkdown(text));
-    article.append(body, actionRow(text));
+    article.appendChild(body);
   }
+  attachMessageActions(article, {
+    role,
+    text,
+    messageId: extra.messageId || null,
+    isLastUser: Boolean(extra.isLastUser),
+    isLastAssistant: Boolean(extra.isLastAssistant),
+    handlers: extra.handlers || null,
+  });
   messagesEl.appendChild(article);
   if (extra.reasoning) extra.thought?.(article, extra.reasoning);
   return article;
@@ -114,26 +63,42 @@ export function renderMessage(role, content, extra = {}) {
 export function renderHistory(rows, helpers) {
   let steps = [];
   let lastAssistant = null;
-  for (const msg of rows) {
+  let lastUserIdx = -1;
+  let lastAssistantIdx = -1;
+  rows.forEach((m, i) => {
+    if (m.role === "user" && textOf(m.content).trim()) lastUserIdx = i;
+    if (m.role === "assistant" && textOf(m.content).trim()) lastAssistantIdx = i;
+  });
+  rows.forEach((msg, idx) => {
     if (msg.role === "tool") {
       steps.push({ name: String(msg.tool_name || "tool"), result: textOf(msg.content) });
-      continue;
+      return;
     }
     if (msg.role === "user") {
       if (steps.length && lastAssistant) helpers.tools?.(lastAssistant, steps);
       steps = [];
       lastAssistant = null;
-      renderMessage("user", msg.content);
-      continue;
+      renderMessage("user", msg.content, {
+        messageId: msg.id || null,
+        isLastUser: idx === lastUserIdx,
+        handlers: helpers.handlers,
+      });
+      return;
     }
-    if (msg.role !== "assistant" || !textOf(msg.content).trim()) continue;
-    const article = renderMessage("assistant", msg.content, { reasoning: msg.reasoning || msg.reasoning_content || "", thought: helpers.thought });
+    if (msg.role !== "assistant" || !textOf(msg.content).trim()) return;
+    const article = renderMessage("assistant", msg.content, {
+      messageId: msg.id || null,
+      isLastAssistant: idx === lastAssistantIdx,
+      reasoning: msg.reasoning || msg.reasoning_content || "",
+      thought: helpers.thought,
+      handlers: helpers.handlers,
+    });
     if (steps.length && article) {
       helpers.tools?.(article, steps);
       steps = [];
     }
     lastAssistant = article || lastAssistant;
-  }
+  });
   if (steps.length && lastAssistant) helpers.tools?.(lastAssistant, steps);
 }
 

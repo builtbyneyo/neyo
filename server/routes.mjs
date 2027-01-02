@@ -1,5 +1,6 @@
 import { EFFORTS, MODEL_ID, SESSION_ID, TURN_ID, hermesJson, hermesStatus } from "./hermes.mjs";
-import { hermesDefaultModel, knownModels } from "./defaults.mjs";
+import { hermesDefaultModel, knownModels, setDefaultModel } from "./defaults.mjs";
+import { handleChatRoutes } from "./chat-routes.mjs";
 import { sessionTurn, startTurn, stopTurn, streamTurn, sweepTurns, turnSummary } from "./turns.mjs";
 
 const MAX_MESSAGE_CHARS = 100000;
@@ -137,8 +138,8 @@ export async function handleApi(req, res, config, store, url) {
     if (!onlyKeys(body.value, ["model"]) || typeof body.value.model !== "string" || !MODEL_ID.test(body.value.model)) return json(res, 400, { error: "invalid_model" }), true;
     const ids = await knownModels(config);
     if (!ids.has(body.value.model)) return json(res, 400, { error: "unknown_model" }), true;
-    store.defaults.write(body.value.model);
-    json(res, 200, { model: body.value.model, source: "neyo" });
+    const updated = await setDefaultModel(config, store.defaults, body.value.model);
+    json(res, 200, { model: updated.model, source: updated.source });
     return true;
   }
   const discardMatch = p.match(/^\/api\/chat\/sessions\/([^/]+)\/turn$/);
@@ -154,6 +155,7 @@ export async function handleApi(req, res, config, store, url) {
     json(res, 200, { discarded: Boolean(turn) });
     return true;
   }
+  if (await handleChatRoutes(req, res, config, url, { json, onlyKeys, query, readJson })) return true;
   json(res, 404, { error: "not_found" });
   return true;
 }

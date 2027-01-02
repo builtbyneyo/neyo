@@ -1,5 +1,6 @@
 import { DEFAULT_TONE, hermesHeaders, hermesJson, redact } from "./hermes.mjs";
 import { hermesDefaultModel } from "./defaults.mjs";
+import { streamWebappTurn, webappConfigured } from "./webapp.mjs";
 
 const KEEP_MS = 60 * 60 * 1000;
 const MAX_EVENTS = 20000;
@@ -37,8 +38,7 @@ export function turnSummary(turn) {
 async function createSession(config, title) {
   const created = await hermesJson(config, "POST", "/api/sessions", { title });
   if (created.status === 400 && created.data?.error?.code === "invalid_title") {
-    const retry = await hermesJson(config, "POST", "/api/sessions", { title: title + " " + Date.now().toString(36) });
-    return retry;
+    return hermesJson(config, "POST", "/api/sessions", { title: title + " " + Date.now().toString(36) });
   }
   return created;
 }
@@ -64,12 +64,30 @@ async function lockModel(config, sessionId, model) {
   await hermesJson(config, "POST", "/api/sessions/" + encodeURIComponent(sessionId) + "/model", { model });
 }
 
+async function runWebappTurn(config, turn) {
+  const res = await streamWebappTurn(config, {
+    sessionId: turn.sessionId,
+    message: turn.message,
+    signal: turn.controller.signal,
+    onEvent: (event, data) => push(turn, event, data),
+  });
+  if (res.fallback) return false;
+  if (turn.stopped || res.aborted) return finish(turn, "cancelled"), true;
+  if (res.ok) {
+    push(turn, "run.completed", { response: res.response || "", reasoning: res.reasoning || "", usage: res.usage || null });
+    return finish(turn, "completed"), true;
+  }
+  turn.error = res.error || "Hermes restarted or disconnected during the reply.";
+  push(turn, "neyo.error", { message: turn.error, stored: null });
+  return finish(turn, "interrupted"), true;
+}
+
 async function runTurn(config, store, turn, input) {
   try {
     if (!turn.sessionId) {
       const created = await createSession(config, turn.message.replace(/\s+/g, " ").slice(0, 60) || "New chat");
-      const id = created.data?.session?.id;
-      if (created.status !== 200 && created.status !== 201 || !id) {
+      const id = created.data?.session?.id || created.data?.session_id;
+      if ((created.status !== 200 && created.status !== 201) || !id) {
         turn.error = created.status === 401 ? "Hermes rejected the key configured on the Neyo server." : "Could not start a conversation in Hermes.";
         push(turn, "neyo.error", { message: turn.error, stored: false });
         return finish(turn, "failed");
@@ -82,6 +100,10 @@ async function runTurn(config, store, turn, input) {
     if (!input.model && input.newSession) {
       const fallback = store.defaults?.read() || await hermesDefaultModel(config);
       if (fallback) { input.model = fallback; turn.model = fallback; }
+    }
+    if (webappConfigured(config) && turn.sessionId.startsWith("local-")) {
+      const handled = await runWebappTurn(config, turn);
+      if (handled) return;
     }
     await lockModel(config, turn.sessionId, input.model);
     const body = { message: turn.message, system_message: DEFAULT_TONE };
@@ -117,11 +139,15 @@ async function runTurn(config, store, turn, input) {
       if (done) break;
       buffer = parseFrames(buffer + decoder.decode(value, { stream: true }), onFrame);
     }
+    if (!terminal && !turn.stopped) {
+      turn.error = "Hermes restarted or disconnected during the reply.";
+      push(turn, "neyo.error", { message: turn.error, stored: null });
+    }
     finish(turn, terminal || (turn.stopped ? "cancelled" : "interrupted"));
   } catch (error) {
     if (turn.stopped) return finish(turn, "cancelled");
     const timedOut = error.name === "TimeoutError" || error.name === "AbortError";
-    turn.error = timedOut ? "Hermes took too long to respond." : "The connection to Hermes was lost.";
+    turn.error = timedOut ? "Hermes took too long to respond." : "Hermes restarted or disconnected during the reply.";
     push(turn, "neyo.error", { message: turn.error, stored: null });
     finish(turn, "interrupted");
   }
@@ -158,7 +184,6 @@ export async function startTurn(config, store, input) {
 export async function stopTurn(config, turn) {
   turn.stopped = true;
   if (!turn.runId) {
-    // Hermes has not reported a run yet; closing the upstream stream interrupts the turn.
     turn.controller.abort();
     return { status: 202, body: { status: "stopping" } };
   }

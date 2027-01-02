@@ -1,0 +1,166 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+
+export function readWebappToken(config) {
+  if (config.hermesWebappToken) return String(config.hermesWebappToken).trim();
+  const home = config.hermesHome || process.env.HERMES_HOME || "";
+  if (!home) return "";
+  try {
+    return readFileSync(path.join(home, "webapp", "session-token"), "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
+export function webappConfigured(config) {
+  return Boolean(config.hermesWebappUrl && readWebappToken(config));
+}
+
+export function redactWebapp(config, text) {
+  const token = readWebappToken(config);
+  return token ? String(text).split(token).join("[redacted]") : String(text);
+}
+
+export async function webappJson(config, method, upstreamPath, body, timeoutMs = 15000) {
+  const token = readWebappToken(config);
+  if (!config.hermesWebappUrl || !token) return { status: 0, data: null, unavailable: true };
+  try {
+    const headers = { Accept: "application/json", "X-Hermes-Session-Token": token };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const response = await fetch(config.hermesWebappUrl + upstreamPath, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = redactWebapp(config, await response.text());
+    let data = null;
+    try { data = JSON.parse(text); } catch {}
+    return { status: response.status, data, rawText: text };
+  } catch (error) {
+    const timedOut = error.name === "TimeoutError" || error.name === "AbortError";
+    return { status: timedOut ? 504 : 502, data: { error: timedOut ? "hermes_timeout" : "hermes_unreachable" }, unavailable: true };
+  }
+}
+
+function wsUrl(config, token) {
+  return config.hermesWebappUrl.replace(/^http/i, "ws") + "/api/ws?token=" + encodeURIComponent(token);
+}
+
+export async function webappRpc(config, method, params = {}, timeoutMs = 15000) {
+  const token = readWebappToken(config);
+  if (!config.hermesWebappUrl || !token || typeof WebSocket !== "function") {
+    return { ok: false, unavailable: true, error: "webapp_unavailable" };
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { ws.close(); } catch {}
+      resolve(value);
+    };
+    const ws = new WebSocket(wsUrl(config, token));
+    const id = "rpc_" + randomUUID();
+    const timer = setTimeout(() => finish({ ok: false, error: "timeout" }), timeoutMs);
+    ws.addEventListener("open", () => {
+      ws.send(JSON.stringify({ id, method, params }));
+    }, { once: true });
+    ws.addEventListener("message", (ev) => {
+      let msg = null;
+      try { msg = JSON.parse(String(ev.data)); } catch { return; }
+      if (msg.id !== id) return;
+      if (msg.error) finish({ ok: false, error: msg.error.message || "rpc_error", data: msg.error.data || null, code: msg.error.code });
+      else finish({ ok: true, result: msg.result });
+    });
+    ws.addEventListener("error", () => finish({ ok: false, unavailable: true, error: "ws_error" }), { once: true });
+    ws.addEventListener("close", () => finish({ ok: false, error: "ws_closed" }), { once: true });
+  });
+}
+
+export async function streamWebappTurn(config, { sessionId, message, onEvent, signal }) {
+  const token = readWebappToken(config);
+  if (!config.hermesWebappUrl || !token || typeof WebSocket !== "function") {
+    return { ok: false, fallback: true, error: "webapp_unavailable" };
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    let seq = 0;
+    const pending = new Map();
+    const ws = new WebSocket(wsUrl(config, token));
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      if (signal) signal.removeEventListener("abort", onAbort);
+      try { ws.close(); } catch {}
+      resolve(value);
+    };
+    const rpc = (method, params = {}) => new Promise((res, rej) => {
+      const id = "t" + (++seq);
+      pending.set(id, { res, rej });
+      try {
+        ws.send(JSON.stringify({ id, method, params }));
+      } catch (err) {
+        pending.delete(id);
+        rej(err);
+      }
+    });
+    const onAbort = () => {
+      rpc("session.interrupt", { session_id: sessionId }).catch(() => {});
+      finish({ ok: false, aborted: true });
+    };
+    if (signal) {
+      if (signal.aborted) return finish({ ok: false, aborted: true });
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+    ws.addEventListener("open", async () => {
+      try {
+        const res = await rpc("session.resume", { session_id: sessionId });
+        if (res.error) return finish({ ok: false, fallback: true, error: res.error.message || "resume_failed" });
+        const sub = await rpc("prompt.submit", { session_id: sessionId, submission_id: randomUUID(), text: message });
+        if (sub.error) return finish({ ok: false, error: sub.error.message || "submit_failed" });
+        onEvent("turn.started", { session_id: sessionId, live_reasoning: true });
+      } catch {
+        finish({ ok: false, error: "hermes_disconnected" });
+      }
+    }, { once: true });
+    ws.addEventListener("message", (ev) => {
+      let msg = null;
+      try { msg = JSON.parse(String(ev.data)); } catch { return; }
+      if (msg.id && pending.has(msg.id)) {
+        const p = pending.get(msg.id);
+        pending.delete(msg.id);
+        p.res(msg);
+        return;
+      }
+      const p = msg.params;
+      if (!p || (p.session_id && p.session_id !== sessionId)) return;
+      const type = String(p.type || "");
+      const d = (p.payload && typeof p.payload === "object") ? p.payload : (p.data && typeof p.data === "object") ? p.data : p;
+      if (type === "reasoning.delta") {
+        const text = String(d.text ?? d.delta ?? "");
+        if (text) onEvent("reasoning.delta", { text });
+      } else if (type === "message.delta") {
+        const text = String(d.delta ?? d.text ?? d.content ?? "");
+        if (text) onEvent("assistant.delta", { delta: text, text });
+      } else if (type === "tool.start" || type === "tool.started") {
+        onEvent("tool.started", { tool_name: d.tool || d.name || "", tool_call_id: d.call_id || "", preview: d.preview || "" });
+      } else if (type === "tool.complete" || type === "tool.completed" || type === "tool.result") {
+        onEvent("tool.completed", { tool_name: d.tool || d.name || "", tool_call_id: d.call_id || "", preview: d.preview || d.result || "" });
+      } else if (type === "tool.error" || type === "tool.failed") {
+        onEvent("tool.failed", { tool_name: d.tool || d.name || "", tool_call_id: d.call_id || "", error: d.error || "Tool failed" });
+      } else if (type === "session.usage") {
+        onEvent("usage", d.usage || d);
+      } else if (type === "message.complete" || type === "turn.completed") {
+        finish({ ok: true, response: d.content || d.text || "", reasoning: d.reasoning || "", usage: d.usage || null });
+      } else if (type === "message.error" || type === "turn.failed" || type === "error") {
+        finish({ ok: false, error: d.message || d.error || "Hermes reported an error." });
+      }
+    });
+    ws.addEventListener("error", () => finish({ ok: false, error: "Hermes disconnected during the reply." }), { once: true });
+    ws.addEventListener("close", () => finish({ ok: false, error: "Hermes restarted or disconnected during the reply." }), { once: true });
+  });
+}

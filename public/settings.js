@@ -307,7 +307,7 @@ export function initSettings({ modelPicker }) {
     try {
       const response = await fetch("/api/hermes/status");
       const payload = await response.json();
-      hermesAbout = payload?.version ? "Hermes " + payload.version + (payload.supported ? "" : " (not supported)") : (payload?.message || "Hermes unavailable");
+      hermesAbout = payload?.version ? payload.version + (payload.supported ? "" : " (not supported)") : (payload?.message || "Hermes unavailable");
     } catch {
       hermesAbout = "Hermes unavailable";
     }

@@ -6,7 +6,35 @@ function toolText(content) {
   return text.replace(/\s+/g, " ").slice(0, 160);
 }
 
-const SPARK = '<svg class="thinking-mark" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0.8c.4 3.6 3.6 6.8 7.2 7.2-3.6.4-6.8 3.6-7.2 7.2C7.6 11.6 4.4 8.4.8 8 4.4 7.6 7.6 4.4 8 .8Z"/></svg>';
+const SPINNER =
+  '<svg class="thinking-mark" viewBox="0 0 18 18" aria-hidden="true">' +
+  '<circle cx="9" cy="2.5" r="1.35" fill="currentColor" opacity="1"/>' +
+  '<circle cx="13.6" cy="4.4" r="1.35" fill="currentColor" opacity="0.86"/>' +
+  '<circle cx="15.5" cy="9" r="1.35" fill="currentColor" opacity="0.72"/>' +
+  '<circle cx="13.6" cy="13.6" r="1.35" fill="currentColor" opacity="0.58"/>' +
+  '<circle cx="9" cy="15.5" r="1.35" fill="currentColor" opacity="0.44"/>' +
+  '<circle cx="4.4" cy="13.6" r="1.35" fill="currentColor" opacity="0.32"/>' +
+  '<circle cx="2.5" cy="9" r="1.35" fill="currentColor" opacity="0.22"/>' +
+  '<circle cx="4.4" cy="4.4" r="1.35" fill="currentColor" opacity="0.14"/>' +
+  '</svg>';
+
+const CHEVRON_NS = "http://www.w3.org/2000/svg";
+
+function makeChevron() {
+  const svg = document.createElementNS(CHEVRON_NS, "svg");
+  svg.setAttribute("class", "thought-chevron");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(CHEVRON_NS, "path");
+  path.setAttribute("d", "M4 6l4 4 4-4");
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "1.6");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  svg.appendChild(path);
+  return svg;
+}
 
 function textOf(content) {
   if (typeof content === "string") return content;
@@ -22,7 +50,7 @@ export function createLiveReply(messagesEl) {
   const thinking = document.createElement("div");
   thinking.className = "thinking";
   thinking.setAttribute("role", "status");
-  thinking.innerHTML = SPARK + "<span>Thinking</span>";
+  thinking.innerHTML = SPINNER + "<span>Thinking</span>";
   const tools = document.createElement("div");
   tools.className = "tool-steps";
   const body = document.createElement("div");
@@ -32,12 +60,20 @@ export function createLiveReply(messagesEl) {
   const started = Date.now();
   let text = "";
   let frame = 0;
+  let streamed = false;
+  let liveThought = null;
   const toolRows = new Map();
 
   function paint() {
     frame = 0;
     body.replaceChildren(renderMarkdown(text));
-    if (text.trim()) thinking.hidden = true;
+    if (text.trim()) {
+      thinking.hidden = true;
+      if (!streamed) {
+        streamed = true;
+        article.dataset.streaming = "true";
+      }
+    }
   }
   return {
     article,
@@ -51,11 +87,17 @@ export function createLiveReply(messagesEl) {
       paint();
     },
     reasoning(delta) {
-      if (!text.trim()) thinking.querySelector("span").textContent = "Thinking";
+      if (!delta) return;
       article.dataset.reasoning = (article.dataset.reasoning || "") + delta;
+      if (!liveThought) {
+        liveThought = addThought(article, article.dataset.reasoning, 0, "Thinking");
+      } else {
+        const bodyEl = liveThought.querySelector(".thought-body");
+        if (bodyEl) bodyEl.textContent = article.dataset.reasoning;
+      }
     },
     tool(kind, data) {
-      const key = data.tool_call_id || data.tool_name || "tool";
+      const key = data.tool_call_id || data.call_id || data.tool_name || data.tool || "tool";
       let row = toolRows.get(key);
       if (!row) {
         row = document.createElement("div");
@@ -63,7 +105,7 @@ export function createLiveReply(messagesEl) {
         tools.appendChild(row);
         toolRows.set(key, row);
       }
-      const name = String(data.tool_name || "tool");
+      const name = String(data.tool_name || data.tool || "tool");
       if (kind === "tool.started") {
         row.dataset.state = "running";
         row.textContent = "Using " + name + (data.preview ? ": " + String(data.preview).slice(0, 120) : "");
@@ -98,7 +140,17 @@ export function createLiveReply(messagesEl) {
       thinking.remove();
       article.classList.remove("live-reply");
       article.classList.add("settled");
-      if (reasoning && String(reasoning).trim()) addThought(article, String(reasoning), this.seconds());
+      const fullReasoning = String(reasoning || article.dataset.reasoning || "").trim();
+      if (fullReasoning) {
+        if (liveThought) {
+          const label = liveThought.querySelector(".thought-label");
+          const content = liveThought.querySelector(".thought-body");
+          if (label) label.textContent = "Thought for " + this.seconds() + "s";
+          if (content) content.textContent = fullReasoning;
+        } else {
+          addThought(article, fullReasoning, this.seconds());
+        }
+      }
       if (stopped) article.dataset.stopped = "true";
       for (const row of toolRows.values()) if (row.dataset.state === "running") row.dataset.state = stopped ? "stopped" : "done";
       return article;
@@ -109,17 +161,22 @@ export function createLiveReply(messagesEl) {
   };
 }
 
-export function addThought(article, reasoning, seconds) {
-  if (article.querySelector(".thought")) return;
+export function addThought(article, reasoning, seconds, customLabel) {
+  const existing = article.querySelector(".thought");
+  if (existing) return existing;
   const details = document.createElement("details");
   details.className = "thought";
   const summary = document.createElement("summary");
-  summary.textContent = seconds ? "Thought for " + seconds + "s" : "Thoughts";
+  const label = document.createElement("span");
+  label.className = "thought-label";
+  label.textContent = customLabel || (seconds ? "Thought for " + seconds + "s" : "Thoughts");
+  summary.append(label, makeChevron());
   const content = document.createElement("div");
   content.className = "thought-body";
   content.textContent = reasoning;
   details.append(summary, content);
   article.insertBefore(details, article.firstChild);
+  return details;
 }
 
 export function addStoredTools(article, steps) {

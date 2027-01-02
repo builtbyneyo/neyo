@@ -68,8 +68,12 @@ export function createReplyTracker(messagesEl) {
     get live() { return live; },
     handle(event, data) {
       if (!live) return;
-      if (event === "assistant.delta" && typeof data.delta === "string") live.append(data.delta);
-      else if (event === "tool.progress" && data.tool_name === "_thinking") {
+      if (event === "assistant.delta" && typeof (data.delta ?? data.text) === "string") live.append(data.delta ?? data.text);
+      else if (event === "reasoning.delta" && typeof (data.text ?? data.delta) === "string") {
+        const chunk = data.text ?? data.delta;
+        reasoning += chunk;
+        live.reasoning(chunk);
+      } else if (event === "tool.progress" && data.tool_name === "_thinking") {
         reasoning += data.delta || "";
         live.reasoning(data.delta || "");
       } else if (event === "tool.started" || event === "tool.completed" || event === "tool.failed") {

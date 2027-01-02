@@ -1,13 +1,15 @@
 import { initTheme } from "./theme.js";
 import { initShell } from "./shell.js";
-import { initSidebar, loadSidebar, chatsAreExpanded, collapsedChatCount, updateChatsToggle } from "./sidebar.js";
+import { initSidebar, loadSidebar } from "./sidebar.js";
 import { clearMessages, initChat, renderHistory, scrollMessagesToEnd, setChatTitle } from "./chat.js";
-import { initModelPicker, selectedModel } from "./model-picker.js";
+import { initModelPicker } from "./model-picker.js";
 import { initSettings } from "./settings.js";
 import { initVoice } from "./voice.js";
 import { addStoredTools, addThought } from "./live.js";
 import { createReplyTracker, readDraft, writeDraft } from "./conversation.js";
 import { createTurnFlow } from "./turn-flow.js";
+import { createChatList } from "./chat-list.js";
+import { showToast } from "./chat-menu.js";
 
 const statusDot = document.querySelector("#status-dot");
 const statusText = document.querySelector("#status-text");
@@ -16,7 +18,6 @@ const chatEl = document.querySelector("#chat");
 const messagesEl = document.querySelector("#messages");
 const errorEl = document.querySelector("#error");
 const inputEl = document.querySelector("#input");
-const sendBtn = document.querySelector("#send-btn");
 const stopBtn = document.querySelector("#stop-btn");
 const bannerEl = document.querySelector("#hermes-banner");
 const recoveryEl = document.querySelector("#recovery");
@@ -33,12 +34,20 @@ initVoice();
 const shell = initShell({ onSubmit: () => flow.handleSubmit() });
 
 let currentSessionId = null;
-let sessionList = [];
 let hermesState = { supported: true, reachable: true };
 let activeTurn = null;
 let viewToken = 0;
 let newChatModel = "";
 const replies = createReplyTracker(messagesEl);
+
+const chatList = createChatList({
+  sessionsEl,
+  fetchJson,
+  onSelect: (id) => selectSession(id),
+  onDeletedActive: () => startNewChat(),
+  getActiveId: () => currentSessionId,
+});
+
 const ctx = {
   get currentSessionId() { return currentSessionId; }, set currentSessionId(v) { currentSessionId = v; },
   get viewToken() { return viewToken; }, set viewToken(v) { viewToken = v; },
@@ -46,22 +55,92 @@ const ctx = {
   get hermesState() { return hermesState; },
   bannerEl, chatEl, inputEl, messagesEl, modelPicker, replies, shell,
   newChatModel: () => newChatModel,
-  draftKey, showError, showRecovery, setStreaming, loadHistory, refreshUsage, loadSessions, loadHealth,
+  draftKey, showError, showRecovery, setStreaming, loadHistory, refreshUsage,
+  loadSessions: () => chatList.load(),
+  loadHealth,
 };
 const flow = createTurnFlow(ctx);
-const historyHelpers = { thought: addThought, tools: addStoredTools };
+
+async function rewindAndOptionallyResend(targetMessageId, replacementText) {
+  if (!currentSessionId || activeTurn) return false;
+  try {
+    const res = await fetchJson("/api/chat/sessions/" + encodeURIComponent(currentSessionId) + "/rewind", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(targetMessageId ? { targetMessageId } : {}),
+    });
+    const nextSessionId = res?.session_id || currentSessionId;
+    if (nextSessionId !== currentSessionId) {
+      currentSessionId = nextSessionId;
+      await chatList.load();
+    }
+    await loadHistory(currentSessionId);
+    const prompt = typeof replacementText === "string" ? replacementText : res?.prompt || "";
+    if (typeof replacementText === "string" && prompt) {
+      if (inputEl) { inputEl.value = prompt; shell?.growInput?.(); }
+      await flow.handleSubmit();
+    } else if (replacementText === null && prompt) {
+      if (inputEl) { inputEl.value = prompt; shell?.growInput?.(); inputEl.focus(); }
+      showToast("Rewound last turn");
+    }
+    return true;
+  } catch (err) {
+    showToast("Could not rewind chat: " + err.message);
+    return false;
+  }
+}
+
+const messageHandlers = {
+  onEdit: (messageId, nextText) => rewindAndOptionallyResend(messageId, nextText),
+  onRegenerate: async () => {
+    if (!currentSessionId || activeTurn) return;
+    try {
+      const res = await fetchJson("/api/chat/sessions/" + encodeURIComponent(currentSessionId) + "/rewind", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const nextSessionId = res?.session_id || currentSessionId;
+      if (nextSessionId !== currentSessionId) {
+        currentSessionId = nextSessionId;
+        await chatList.load();
+      }
+      await loadHistory(currentSessionId);
+      if (res?.prompt && inputEl) {
+        inputEl.value = res.prompt;
+        shell?.growInput?.();
+        await flow.handleSubmit();
+      }
+    } catch (err) {
+      showToast("Could not regenerate reply: " + err.message);
+    }
+  },
+  onUndo: () => rewindAndOptionallyResend(null, null),
+  onBranch: async (messageId) => {
+    if (!currentSessionId) return;
+    try {
+      const res = await fetchJson("/api/chat/sessions/" + encodeURIComponent(currentSessionId) + "/branch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(messageId ? { messageId } : {}),
+      });
+      const nextId = res?.session_id || res?.session?.id || res?.id;
+      await chatList.load();
+      if (nextId) await selectSession(nextId);
+      showToast("Branched from message");
+    } catch (err) {
+      showToast("Could not branch chat: " + err.message);
+    }
+  },
+};
+
+const historyHelpers = { thought: addThought, tools: addStoredTools, handlers: messageHandlers };
 
 function draftKey() { return currentSessionId || "new"; }
 function showError(text) { if (errorEl) errorEl.textContent = text || ""; }
 function setConnected(value, label) {
   if (statusDot) statusDot.dataset.connected = value ? "true" : "false";
   if (statusText) statusText.textContent = label;
-}
-function textOf(content) {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) return content.map(textOf).join("");
-  if (content && typeof content === "object") return textOf(content.text ?? content.content ?? "");
-  return "";
 }
 async function fetchJson(url, options) {
   const response = await fetch(url, options);
@@ -117,7 +196,9 @@ async function applyDefaultModel() {
 }
 async function loadModels() {
   try {
-    modelPicker.setCatalog(await fetchJson("/hermes/api/model/options"));
+    const catalog = await fetchJson("/hermes/api/model/options");
+    modelPicker.setCatalog(catalog);
+    if (!modelPicker.list().length) showError("No models are currently available in Hermes.");
     await applyDefaultModel();
   } catch (error) {
     showError("Models unavailable: " + error.message);
@@ -126,54 +207,6 @@ async function loadModels() {
 function closeDrawer() {
   const app = document.querySelector("#app");
   if (app) app.dataset.drawer = "closed";
-}
-function renderSessions() {
-  if (!sessionsEl) return;
-  sessionsEl.replaceChildren();
-  const visible = chatsAreExpanded() ? sessionList : sessionList.slice(0, collapsedChatCount());
-  for (const session of visible) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "session-row";
-    button.textContent = session.label;
-    button.title = session.label;
-    if (session.id === currentSessionId) button.setAttribute("aria-current", "true");
-    button.addEventListener("click", () => selectSession(session.id));
-    sessionsEl.appendChild(button);
-  }
-  updateChatsToggle(sessionList.length);
-}
-async function firstUserMessage(id) {
-  try {
-    const payload = await fetchJson("/hermes/api/sessions/" + encodeURIComponent(id) + "/messages?order=oldest");
-    const first = (payload?.data || []).find((msg) => msg.role === "user");
-    return textOf(first?.content).replace(/\s+/g, " ").trim();
-  } catch {
-    return "";
-  }
-}
-async function labelSessions(sessions) {
-  const labeled = [];
-  for (const session of sessions) {
-    if (session.hidden || session.archived) continue;
-    let label = String(session.title || "").trim() || String(session.preview || "").replace(/\s+/g, " ").trim();
-    if (!label && Number(session.message_count) > 0) label = await firstUserMessage(session.id);
-    if (!label) continue;
-    labeled.push({ id: session.id, label, model: session.model || "", input: Number(session.input_tokens) || 0, output: Number(session.output_tokens) || 0 });
-  }
-  return labeled;
-}
-async function loadSessions() {
-  if (sessionsEl && !sessionsEl.childElementCount) sessionsEl.dataset.loading = "true";
-  try {
-    const payload = await fetchJson("/hermes/api/sessions?limit=100");
-    sessionList = await labelSessions(Array.isArray(payload?.data) ? payload.data : []);
-    renderSessions();
-  } catch (error) {
-    showError("Conversations unavailable: " + error.message);
-  } finally {
-    if (sessionsEl) delete sessionsEl.dataset.loading;
-  }
 }
 function showUsage(session) {
   if (!usageEl) return;
@@ -220,18 +253,20 @@ async function selectSession(id) {
   if (chatEl) chatEl.dataset.mode = "thread";
   clearMessages();
   if (messagesEl) messagesEl.dataset.loading = "true";
-  renderSessions();
+  chatList.render();
   restoreDraft();
   try {
-    const session = sessionList.find((item) => item.id === id);
+    const session = chatList.find(id);
     setChatTitle(session?.label || "");
     await loadHistory(id);
     if (token !== viewToken) return;
     showUsage(session);
     await refreshUsage(id);
+    chatList.markRead(id);
     await flow.resumeTurn(id, token);
   } catch (error) {
-    showError(error.message);
+    showError("Chat unavailable: " + error.message);
+    chatList.load();
   } finally {
     if (messagesEl) delete messagesEl.dataset.loading;
   }
@@ -249,7 +284,7 @@ function startNewChat() {
   showUsage(null);
   setStreaming(false);
   newChatModel = "";
-  renderSessions();
+  chatList.render();
   restoreDraft();
   applyDefaultModel();
   flow.recoverPending();
@@ -276,11 +311,11 @@ document.addEventListener("neyo:model", async (event) => {
 
 initTheme();
 initChat();
-initSidebar(renderSessions);
+initSidebar(() => chatList.render());
 loadHealth();
 loadModels();
 loadSidebar(fetchJson);
-loadSessions();
+chatList.load();
 restoreDraft();
 flow.recoverPending();
 setInterval(loadHealth, 15000);
