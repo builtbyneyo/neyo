@@ -47,4 +47,3 @@ export function positionAttachmentMenu(menu, composer, attachBtn, chatEl, mobile
     menu.style.top = Math.max(8, Math.round(rect.bottom - 6)) + "px";
   }
 }
-

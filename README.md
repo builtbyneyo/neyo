@@ -79,7 +79,7 @@ tts:
       command: "/path/to/speech-env/bin/python /path/to/neyo/scripts/local-piper.py /path/to/voices/en_US-lessac-medium.onnx {input_path} {output_path}"
 ```
 
-On Windows, use forward slashes, for example `C:/speech-env/Scripts/python.exe`. Restart the Hermes gateway after changing its configuration.
+On Windows, use forward slashes in the path to `Scripts/python.exe` inside your speech environment. Restart the Hermes gateway after changing its configuration.
 
 - The microphone button starts inline dictation. Finish inserts editable text into the composer without sending it; Cancel or Escape discards the recording.
 - **Read aloud** is in the `...` menu of a completed assistant message.

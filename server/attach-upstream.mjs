@@ -24,4 +24,3 @@ export async function uploadToHermesWebapp(config, name, mime, buf) {
     return { ok: false, status: 502, message: "Could not upload file to Hermes." };
   }
 }
-
