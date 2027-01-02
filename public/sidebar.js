@@ -1,5 +1,3 @@
-import { setThemePreference } from "./theme.js";
-
 const botsSection = document.querySelector("#bots-section");
 const botsEl = document.querySelector("#bots");
 const botsToggle = document.querySelector("#bots-toggle");
@@ -107,9 +105,6 @@ export function initSidebar(onChatsToggle) {
   }
   if (accountBtn) accountBtn.addEventListener("click", toggleMenu);
   if (accountGrid) accountGrid.addEventListener("click", toggleMenu);
-  document.querySelectorAll("[data-theme-choice]").forEach((item) => {
-    item.addEventListener("click", () => setThemePreference(item.dataset.themeChoice));
-  });
   const helpItem = document.querySelector("#menu-help");
   if (helpItem) {
     helpItem.addEventListener("click", () => {

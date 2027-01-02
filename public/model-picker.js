@@ -214,6 +214,18 @@ export function initModelPicker({ pill, label, shortModelName }) {
   window.addEventListener("resize", () => { if (!menu.hidden) place(); });
 
   return {
+    list() {
+      return models.map((row) => row.id);
+    },
+    current() {
+      return current;
+    },
+    choose(id) {
+      if (!models.some((row) => row.id === id)) return;
+      current = id;
+      writeStored(id);
+      applyLabel();
+    },
     setCatalog(payload) {
       reported = typeof payload?.model === "string" ? payload.model : "";
       models = collectModels(payload);
