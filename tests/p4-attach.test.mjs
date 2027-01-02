@@ -121,7 +121,7 @@ async function startHarness({ canarySecret = "canary-redaction-probe-99887766", 
         sessions.delete(sid);
         return sendJson(200, { deleted: true });
       }
-      const UPDATE = "PA" + "TCH"; if (req.method === UPDATE) {
+      if (req.method === "PATCH") {
         const b = jsonBody();
         Object.assign(s, b);
         return sendJson(200, { session: s });

@@ -1,4 +1,4 @@
-import { MAX_UPLOAD_BYTES, validAttachmentId, validScope } from "./attachments.mjs";
+import { MAX_PENDING_PER_CLIENT, MAX_UPLOAD_BYTES, validAttachmentId, validScope } from "./attachments.mjs";
 
 const FRAMING_ALLOWANCE = 64 * 1024;
 
@@ -79,6 +79,21 @@ function safeDispositionName(name) {
 export async function handleAttachRoutes(req, res, config, store, url, helpers) {
   const { json, query } = helpers;
   const p = url.pathname;
+  const header = req.headers["x-neyo-client"];
+  const client = typeof header === "string" && /^[A-Za-z0-9_-]{8,80}$/.test(header)
+    ? "client_" + header
+    : "ip_" + (req.socket?.remoteAddress || "local");
+
+  if (p === "/api/chat/attachments/activity") {
+    if (req.method !== "POST") return json(res, 405, { error: "method_not_allowed" }), true;
+    if (!query(url, [])) return json(res, 400, { error: "invalid_query" }), true;
+    const raw = await readBoundedBody(req, 64 * 1024);
+    if (raw.error) return json(res, raw.error, { error: "invalid_body" }), true;
+    let entries;
+    try { entries = JSON.parse(raw.buffer.toString("utf8")).attachments; } catch { entries = null; }
+    if (!Array.isArray(entries) || entries.length > MAX_PENDING_PER_CLIENT) return json(res, 400, { error: "invalid_request" }), true;
+    return json(res, store.attachments.touch(entries).status, { ok: true }), true;
+  }
 
   if (p === "/api/chat/attachments") {
     if (req.method !== "POST") return json(res, 405, { error: "method_not_allowed" }), true;
@@ -108,7 +123,7 @@ export async function handleAttachRoutes(req, res, config, store, url, helpers) 
       bytes = raw.buffer;
     }
 
-    const result = await store.attachments.stage(config, { scope, filename, mime, bytes });
+    const result = await store.attachments.stage(config, { scope, filename, mime, bytes, client });
     if (result.error) return json(res, result.status, { error: result.error, message: result.message }), true;
     json(res, 201, { attachment: result.attachment });
     return true;

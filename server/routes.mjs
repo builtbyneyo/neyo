@@ -84,13 +84,26 @@ export async function handleApi(req, res, config, store, url) {
     const status = await hermesStatus(config);
     if (!status.reachable || !status.authorized) return json(res, 502, { error: status.authorized === false && status.reachable ? "hermes_unauthorized" : "hermes_unavailable", message: status.message }), true;
     if (!status.supported) return json(res, 409, { error: "unsupported_hermes_version", message: status.message }), true;
-    const carried = body.value.sessionId && store.attachments?.consumeRewound ? store.attachments.consumeRewound(body.value.sessionId) : [];
+    const carried = body.value.sessionId && store.attachments?.peekRewound ? store.attachments.peekRewound(body.value.sessionId) : [];
     const attIds = [...new Set([...carried, ...(Array.isArray(body.value.attachmentIds) ? body.value.attachmentIds : [])])];
     const resolved = store.attachments ? store.attachments.resolveForTurn(attIds, { sessionId: body.value.sessionId || null, draftScope: body.value.draftScope || "" }) : { ok: true, items: [] };
     if (!resolved.ok) return json(res, resolved.status, { error: resolved.error, message: resolved.message }), true;
+    if (carried.length) store.attachments.consumeRewound(body.value.sessionId);
+    store.attachments?.reserve(attIds);
     const input = { ...body.value, message: body.value.message.trim(), sessionId: body.value.sessionId || null, model: body.value.model || "", attachmentIds: attIds, attachments: resolved.items };
-    const result = await startTurn(config, store, input);
-    if (!result.turn) return json(res, result.status, result.body), true;
+    let result;
+    try {
+      result = await startTurn(config, store, input);
+    } catch (error) {
+      store.attachments?.release(attIds);
+      throw error;
+    }
+    if (!result.turn) {
+      if (carried.length) store.attachments.restoreRewound(body.value.sessionId, carried);
+      store.attachments?.release(attIds);
+      return json(res, result.status, result.body), true;
+    }
+    if (result.duplicate && result.turn.done) store.attachments?.release(attIds);
     const after = 0;
     streamTurn(req, res, result.turn, after);
     return true;

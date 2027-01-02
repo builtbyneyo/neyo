@@ -1,13 +1,17 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { readWebappToken, webappConfigured } from "./webapp.mjs";
+import { webappConfigured } from "./webapp.mjs";
+import { uploadToHermesWebapp } from "./attach-upstream.mjs";
+import { createAttachmentIndex } from "./attach-index.mjs";
 import { createCarryHelpers } from "./attach-carry.mjs";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_ATTACHMENTS_PER_MESSAGE = 10;
 const MAX_INLINE_TEXT_BYTES = 256 * 1024;
-const DRAFT_TTL_MS = 15 * 60 * 1000;
+export const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
+export const MAX_PENDING_PER_CLIENT = 100;
+const activity = (r) => r.lastActiveAt || r.createdAt || 0;
 const ATT_ID_RE = /^att_[a-f0-9]{24}$/;
 const SCOPE_RE = /^(draft_[a-f0-9]{16,32}|[A-Za-z0-9_-]{1,200})$/;
 
@@ -133,31 +137,6 @@ export function classifyAttachment(name, declaredMime, buf) {
   };
 }
 
-async function uploadToHermesWebapp(config, name, mime, buf) {
-  const token = readWebappToken(config);
-  if (!config.hermesWebappUrl || !token) return { ok: false, unconfigured: true };
-  try {
-    const form = new FormData();
-    form.append("file", new Blob([buf], { type: mime }), name);
-    const res = await fetch(config.hermesWebappUrl + "/api/chat/file-upload", {
-      method: "POST",
-      headers: { "X-Hermes-Session-Token": token },
-      body: form,
-      redirect: "manual",
-      signal: AbortSignal.timeout(30000),
-    });
-    const text = await res.text();
-    let data = null;
-    try { data = JSON.parse(text); } catch {}
-    if (!res.ok || !data?.ok || typeof data.path !== "string") {
-      return { ok: false, status: res.status, message: data?.detail || "Hermes rejected the uploaded file." };
-    }
-    return { ok: true, stagedPath: data.path, stagedUpload: data.staged_upload || null };
-  } catch {
-    return { ok: false, status: 502, message: "Could not upload file to Hermes." };
-  }
-}
-
 export function publicAttachment(rec) {
   return {
     id: rec.id,
@@ -175,19 +154,7 @@ export function createAttachmentStore(dataDir) {
   const indexPath = path.join(dir, "index.json");
   mkdirSync(dir, { recursive: true });
 
-  function readIndex() {
-    try {
-      const parsed = JSON.parse(readFileSync(indexPath, "utf8"));
-      return parsed && typeof parsed === "object" ? parsed : {};
-    } catch {
-      return {};
-    }
-  }
-
-  function writeIndex(map) {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(indexPath, JSON.stringify(map, null, 2), "utf8");
-  }
+  const { reserved, readIndex, writeIndex } = createAttachmentIndex(dir, indexPath);
 
   function blobPath(id) {
     if (!validAttachmentId(id)) return "";
@@ -200,7 +167,7 @@ export function createAttachmentStore(dataDir) {
     const now = Date.now();
     let changed = false;
     for (const [id, r] of Object.entries(index)) {
-      if (!r.turnId && now - (r.createdAt || 0) > DRAFT_TTL_MS) {
+      if (!r.turnId && !reserved.has(id) && now - activity(r) > DRAFT_TTL_MS) {
         delete index[id];
         const f = blobPath(id); if (f) try { rmSync(f, { force: true }); } catch {}
         changed = true;
@@ -208,7 +175,28 @@ export function createAttachmentStore(dataDir) {
     }
     if (changed) writeIndex(index);
   }
-  async function stage(config, { scope, filename, mime, bytes, draftBatch = '' }) {
+  function atCapacity(index, client) {
+    const pending = Object.values(index).filter((r) => !r.turnId && (r.client || "local") === client).length;
+    return pending + (inflight.get(client) || 0) >= MAX_PENDING_PER_CLIENT;
+  }
+  const inflight = new Map();
+  const capacityError = () => ({ status: 429, error: "pending_upload_limit", message: "Too many unsent files. Remove some files or wait for unused uploads to expire." });
+
+  function touch(entries) {
+    if (!Array.isArray(entries)) return { status: 400, error: "invalid_request" };
+    const index = readIndex();
+    let changed = false;
+    for (const entry of entries.slice(0, MAX_PENDING_PER_CLIENT)) {
+      const r = entry && validAttachmentId(entry.id) ? index[entry.id] : null;
+      if (!r || r.turnId || (r.scope !== entry.scope && r.sessionId !== entry.scope)) continue;
+      r.lastActiveAt = Date.now();
+      changed = true;
+    }
+    if (changed) writeIndex(index);
+    return { status: 200 };
+  }
+
+  async function stage(config, { scope, filename, mime, bytes, client = "local" }) {
     if (!validScope(scope)) return { status: 400, error: "invalid_scope", message: "Invalid chat scope." };
     if (typeof filename === "string" && filename.includes("\0")) {
       return { status: 400, error: "invalid_filename", message: "Filename contains invalid characters." };
@@ -224,14 +212,19 @@ export function createAttachmentStore(dataDir) {
     const classified = classifyAttachment(name, mime, bytes);
     if (classified.error) return { status: 415, error: classified.error, message: classified.message };
 
-    const index = readIndex();
-    pruneExpired(index);
-    const batch = /^[A-Za-z0-9_-]{4,48}$/.test(draftBatch) ? draftBatch : '';
-    const pendingInScope = Object.values(index).filter((r) => r.scope === scope && !r.turnId && (!batch || r.batch === batch)).length;
-    if (pendingInScope >= MAX_ATTACHMENTS_PER_MESSAGE) {
-      return { status: 400, error: "too_many_attachments", message: "You can attach at most 10 files per message." };
+    const initial = readIndex();
+    pruneExpired(initial);
+    if (atCapacity(initial, client)) return capacityError();
+    inflight.set(client, (inflight.get(client) || 0) + 1);
+    try {
+      return await storeUpload(config, { scope, name, bytes, classified, client });
+    } finally {
+      const remaining = (inflight.get(client) || 1) - 1;
+      if (remaining) inflight.set(client, remaining); else inflight.delete(client);
     }
+  }
 
+  async function storeUpload(config, { scope, name, bytes, classified, client }) {
     let stagedPath = "";
     if (classified.kind !== "image") {
       if (webappConfigured(config)) {
@@ -258,7 +251,7 @@ export function createAttachmentStore(dataDir) {
       id,
       scope,
 
-      batch,
+      client,
       sessionId: scope.startsWith("draft_") ? "" : scope,
       name,
       mime: classified.mime,
@@ -268,7 +261,13 @@ export function createAttachmentStore(dataDir) {
       stagedPath,
       turnId: "",
       createdAt: Date.now(),
+      lastActiveAt: Date.now(),
     };
+    const index = readIndex();
+    pruneExpired(index);
+    for (const r of Object.values(index)) {
+      if (!r.turnId && !reserved.has(r.id) && r.client === client) r.lastActiveAt = record.createdAt;
+    }
     index[id] = record;
     writeIndex(index);
     return { status: 201, attachment: publicAttachment(record) };
@@ -280,6 +279,7 @@ export function createAttachmentStore(dataDir) {
       return { ok: false, status: 400, error: "too_many_attachments", message: "You can attach at most 10 files per message." };
     }
     const index = readIndex();
+    pruneExpired(index);
     const seen = new Set();
     const items = [];
     for (const rawId of ids) {
@@ -322,6 +322,7 @@ export function createAttachmentStore(dataDir) {
       changed = true;
     }
     if (changed) writeIndex(index);
+    for (const id of ids) reserved.delete(id);
   }
 
   function listForSession(sessionId) {
@@ -355,6 +356,7 @@ export function createAttachmentStore(dataDir) {
     const rec = index[id];
     if (!rec) return { status: 404, error: "not_found" };
     if (rec.sessionId !== scope && rec.scope !== scope) return { status: 403, error: "attachment_scope_mismatch" };
+    if (rec.turnId || reserved.has(id)) return { status: 409, error: "attachment_in_use" };
     delete index[id];
     writeIndex(index);
     const file = blobPath(id);
@@ -380,5 +382,9 @@ export function createAttachmentStore(dataDir) {
   const carry = createCarryHelpers({ rootDir: dir, readIndex, writeIndex, blobPath });
   const origDelete = deleteForSession;
   function deleteWithCarry(sessionId) { carry.clearCarry(sessionId); return origDelete(sessionId); }
-  return { stage, resolveForTurn, bindToSession, listForSession, getForScope, removeOne, deleteForSession: deleteWithCarry, ...carry };
+  function reserve(ids) { for (const id of ids || []) reserved.add(id); }
+  function release(ids) { for (const id of ids || []) reserved.delete(id); }
+  function cleanupExpired() { pruneExpired(readIndex()); }
+
+  return { stage, touch, reserve, release, cleanupExpired, resolveForTurn, bindToSession, listForSession, getForScope, removeOne, deleteForSession: deleteWithCarry, ...carry };
 }

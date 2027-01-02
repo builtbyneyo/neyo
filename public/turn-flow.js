@@ -30,6 +30,8 @@ export function createTurnFlow(ctx) {
     let lastSeq = 0;
     let failure = null;
     await readEvents(response, (event, data, id) => {
+      if (event === "neyo.error") { failure = data; return; }
+      if (event === "neyo.end") { end = data; return; }
       if (token !== ctx.viewToken) return;
       if (id) lastSeq = id;
       if (event === "neyo.turn") {
@@ -44,8 +46,6 @@ export function createTurnFlow(ctx) {
         }
         return;
       }
-      if (event === "neyo.end") { end = data; return; }
-      if (event === "neyo.error") { failure = data; return; }
       if (event === "run.started" && ctx.activeTurn && data.run_id) ctx.activeTurn.runId = data.run_id;
       ctx.replies.handle(event, data);
       scrollMessagesToEnd();
@@ -76,10 +76,24 @@ export function createTurnFlow(ctx) {
     }
     if (ctx.currentSessionId) {
       try { await ctx.loadHistory(ctx.currentSessionId); } catch {}
+      if (token !== ctx.viewToken) return;
       await ctx.refreshUsage(ctx.currentSessionId);
     }
     await ctx.loadSessions();
-    if (ctx.inputEl) ctx.inputEl.focus();
+    if (token === ctx.viewToken && ctx.inputEl) ctx.inputEl.focus();
+  }
+
+  function restoreElsewhere(turn) {
+    const origin = turn.sessionId || "new";
+    const back = Boolean(turn.sessionId && ctx.currentSessionId === turn.sessionId);
+    const existing = back ? (ctx.inputEl?.value || "") : readDraft(origin);
+    const draft = !existing || existing === turn.message || !turn.message ? (existing || turn.message) : [turn.message, existing].join(String.fromCharCode(10));
+    writeDraft(origin, draft);
+    if (back && ctx.inputEl) {
+      ctx.inputEl.value = draft;
+      ctx.shell?.growInput?.();
+    }
+    ctx.attachments?.restore(turn.attachments, origin, back);
   }
   async function sendTurn(turn) {
     const token = ctx.viewToken;
@@ -106,6 +120,7 @@ export function createTurnFlow(ctx) {
         }),
       });
     } catch {
+      if (token !== ctx.viewToken) { restoreElsewhere(turn); return; }
       ctx.replies.drop();
       ctx.setStreaming(false);
       ctx.activeTurn = null;
@@ -118,6 +133,7 @@ export function createTurnFlow(ctx) {
     }
     if (!response.ok) {
       const data = await response.json().catch(() => null);
+      if (token !== ctx.viewToken) { restoreElsewhere(turn); return; }
       ctx.replies.drop();
       ctx.setStreaming(false);
       ctx.activeTurn = null;
@@ -129,16 +145,23 @@ export function createTurnFlow(ctx) {
       await ctx.loadHealth();
       return;
     }
-    if (ctx.inputEl) ctx.inputEl.value = "";
-    ctx.shell?.growInput?.();
-    writeDraft(ctx.draftKey(), "");
+    if (token === ctx.viewToken) {
+      if (ctx.inputEl) ctx.inputEl.value = "";
+      ctx.shell?.growInput?.();
+      writeDraft(ctx.draftKey(), "");
+    } else if (readDraft(turn.sessionId || "new") === turn.message) {
+      writeDraft(turn.sessionId || "new", "");
+    }
     let result;
     try {
       result = await consume(response, token);
     } catch {
       result = { end: null, failure: null, lastSeq: 0 };
     }
-    if (token !== ctx.viewToken) return;
+    if (token !== ctx.viewToken) {
+      if (result.failure?.stored === false) restoreElsewhere({ ...turn, sessionId: turn.sessionId || result.end?.sessionId || null });
+      return;
+    }
     for (let attempt = 0; attempt < 30 && !result.end; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       if (token !== ctx.viewToken) return;
@@ -160,6 +183,10 @@ export function createTurnFlow(ctx) {
     const text = ctx.inputEl.value.trim();
     const readyAtts = ctx.attachments?.getReady?.() || [];
     if (!text && !readyAtts.length) return;
+    if (readyAtts.length > 10) {
+      ctx.showError("You can attach at most 10 files per message.");
+      return;
+    }
     if (!ctx.hermesState.reachable || ctx.hermesState.authorized === false || !ctx.hermesState.supported) {
       writeDraft(ctx.draftKey(), ctx.inputEl.value);
       ctx.showRecovery(ctx.bannerEl?.textContent || "Hermes is unavailable. Your message was kept.", { retry: true });
@@ -204,7 +231,7 @@ export function createTurnFlow(ctx) {
     let info;
     try { info = await fetchJson("/api/chat/turn?sessionId=" + encodeURIComponent(id)); } catch { return; }
     const turn = info?.turn;
-    if (!turn) return;
+    if (!turn || token !== ctx.viewToken) return;
     if (turn.status === "running") {
       ctx.activeTurn = { turnId: turn.turnId, message: turn.message, sessionId: id };
       ctx.setStreaming(true);
@@ -258,7 +285,9 @@ export function createTurnFlow(ctx) {
     const key = ctx.draftKey();
     const pending = readPending(key);
     if (!pending?.turnId || ctx.activeTurn) return;
+    const token = ctx.viewToken;
     const info = await fetchJson("/api/chat/turn?turnId=" + encodeURIComponent(pending.turnId)).catch(() => null);
+    if (token !== ctx.viewToken) return;
     if (info?.turn?.status === "running") {
       if (info.turn.sessionId && !ctx.currentSessionId) ctx.currentSessionId = info.turn.sessionId;
       if (info.turn.sessionId) await resumeTurn(info.turn.sessionId, ctx.viewToken);

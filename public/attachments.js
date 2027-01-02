@@ -1,4 +1,5 @@
 import { hideMotion, showMotion } from "./motion.js";
+import { clientId, keepAttachmentsActive, positionAttachmentMenu } from "./attach-client.js";
 import { ICON_AUDIO, ICON_FILE, attachmentUrl, closeLightbox, clipLightboxImage, extractMessageAttachments, formatBytes, renderSentAttachments, trapLightboxTab } from "./attach-render.js";
 
 export { extractMessageAttachments, renderSentAttachments };
@@ -20,6 +21,7 @@ function shortError(code, fallback) {
   if (code === "file_too_large") return "Over 10 MB";
   if (code === "unsupported_file_type") return "Unsupported file";
   if (code === "too_many_attachments") return "Max 10 files";
+  if (code === "pending_upload_limit") return "Too many unsent files";
   return fallback || "Upload failed";
 }
 
@@ -54,7 +56,7 @@ export function initAttachments(options = {}) {
   let items = [];
   let seq = 0;
   let uploadGen = 0;
-  let batchId = makeDraftScope();
+  const parked = new Map();
 
   function activeScope() {
     return options.getSessionId?.() || draftScope;
@@ -142,26 +144,7 @@ export function initAttachments(options = {}) {
     }
   }
 
-  function positionMenu() {
-    if (!menu || !composer) return;
-    if (isMobile()) {
-      menu.style.left = "";
-      menu.style.top = "";
-      menu.style.bottom = "";
-      return;
-    }
-    const rect = composer.getBoundingClientRect();
-    const thread = chatEl?.dataset.mode === "thread";
-    menu.style.left = Math.max(8, Math.round(rect.left + 13)) + "px";
-    if (thread) {
-      menu.style.top = "auto";
-      menu.style.bottom = Math.max(8, Math.round(window.innerHeight - (rect.top + 6))) + "px";
-    } else {
-      menu.style.bottom = "auto";
-      menu.style.top = Math.max(8, Math.round(rect.bottom - 6)) + "px";
-    }
-  }
-
+  const positionMenu = () => positionAttachmentMenu(menu, composer, attachBtn, chatEl, isMobile());
   function isMenuOpen() {
     return Boolean(menu && !menu.hidden && !menu.classList.contains("motion-leave"));
   }
@@ -188,9 +171,10 @@ export function initAttachments(options = {}) {
     if (!files.length) return;
     const myGen = uploadGen;
     const scope = activeScope();
-    const myBatch = batchId;
+    const originChat = options.getSessionId?.() || null;
+    const stale = () => myGen !== uploadGen || Boolean(originChat && originChat !== options.getSessionId?.());
     for (const file of files) {
-      if (myGen !== uploadGen) return;
+      if (stale()) return;
       const localId = "local_" + (++seq);
       const name = file.name || "pasted-image.png";
       const isImg = String(file.type || "").startsWith("image/");
@@ -243,9 +227,17 @@ export function initAttachments(options = {}) {
         fd.append("file", file, name);
         const res = await fetch("/api/chat/attachments?sessionId=" + encodeURIComponent(scope), {
           method: "POST",
+          headers: { "X-Neyo-Client": clientId() },
           body: fd,
         });
         const data = await res.json().catch(() => null);
+        if (stale() || !items.includes(entry)) {
+          if (res.ok && data?.attachment?.id) {
+            await fetch(attachmentUrl(data.attachment.id, scope), { method: "DELETE" }).catch(() => {});
+          }
+          if (stale()) return;
+          continue;
+        }
         if (!res.ok || !data?.attachment?.id) {
           entry.status = "error";
           entry.error = shortError(data?.error, "Upload failed");
@@ -262,6 +254,8 @@ export function initAttachments(options = {}) {
           }
         }
       } catch {
+        if (stale()) return;
+        if (!items.includes(entry)) continue;
         entry.status = "error";
         entry.error = "Upload failed";
         announceError("Upload failed");
@@ -349,6 +343,7 @@ export function initAttachments(options = {}) {
   if (lightboxClose) lightboxClose.addEventListener("click", closeLightbox);
   if (lightboxClip) lightboxClip.addEventListener("click", clipLightboxImage);
   window.addEventListener("resize", () => { if (isMenuOpen()) positionMenu(); });
+  keepAttachmentsActive(() => [...items, ...[...parked.values()].flat()]);
   return {
     reset() {
       uploadGen++;
@@ -359,7 +354,6 @@ export function initAttachments(options = {}) {
       }
       items = [];
       draftScope = makeDraftScope();
-      batchId = makeDraftScope();
       closeMenu(false);
       syncUi();
     },
@@ -381,9 +375,21 @@ export function initAttachments(options = {}) {
       syncUi();
       return ready;
     },
-    restore(sent) {
+    restore(sent, originKey, current = true) {
       if (!Array.isArray(sent) || !sent.length) return;
+      if (!current) {
+        parked.set(originKey, [...(parked.get(originKey) || []), ...sent]);
+        return;
+      }
       items = [...sent, ...items];
+      syncUi();
+    },
+    enter(key) {
+      const saved = parked.get(key);
+      if (!saved?.length) return;
+      parked.delete(key);
+      if (!options.getSessionId?.() && saved[0].scope?.startsWith("draft_")) draftScope = saved[0].scope;
+      items = [...saved, ...items];
       syncUi();
     },
     uploadFiles,

@@ -52,6 +52,14 @@ export function createCarryHelpers({ rootDir, readIndex, writeIndex, blobPath })
     return ids;
   }
 
+  function peekRewound(sessionId) {
+    const ids = sessionId ? readCarry()[sessionId] : [];
+    return Array.isArray(ids) ? ids : [];
+  }
+  function restoreRewound(sessionId, ids) {
+    const carry = readCarry();
+    if (!(sessionId in carry)) { carry[sessionId] = ids; writeCarry(carry); }
+  }
   function consumeRewound(sessionId) {
     if (!sessionId) return [];
     const carry = readCarry();
@@ -108,5 +116,5 @@ export function createCarryHelpers({ rootDir, readIndex, writeIndex, blobPath })
     return cloned;
   }
 
-  return { stashRewound, consumeRewound, clearCarry, cloneToSession };
+  return { stashRewound, peekRewound, restoreRewound, consumeRewound, clearCarry, cloneToSession };
 }

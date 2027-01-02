@@ -139,6 +139,14 @@ function buildHermesMessage(text, attachments) {
 
 async function runTurn(config, store, turn, input) {
   try {
+    await runTurnSteps(config, store, turn, input);
+  } finally {
+    store.attachments?.release(input.attachmentIds);
+  }
+}
+
+async function runTurnSteps(config, store, turn, input) {
+  try {
     if (!turn.sessionId) {
       const created = await createSession(config, turn.message.replace(/\s+/g, " ").slice(0, 60) || "New chat");
       const id = created.data?.session?.id || created.data?.session_id;

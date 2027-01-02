@@ -69,18 +69,26 @@ const flow = createTurnFlow(ctx);
 
 async function rewindAndOptionallyResend(targetMessageId, replacementText) {
   if (!currentSessionId || activeTurn) return false;
+  const token = viewToken;
+  const origin = currentSessionId;
   try {
-    const res = await fetchJson("/api/chat/sessions/" + encodeURIComponent(currentSessionId) + "/rewind", {
+    const res = await fetchJson("/api/chat/sessions/" + encodeURIComponent(origin) + "/rewind", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(targetMessageId ? { targetMessageId } : {}),
     });
+    if (token !== viewToken) {
+      if (typeof replacementText === "string") writeDraft(res?.session_id || origin, replacementText);
+      await chatList.load();
+      return false;
+    }
     const nextSessionId = res?.session_id || currentSessionId;
     if (nextSessionId !== currentSessionId) {
       currentSessionId = nextSessionId;
       await chatList.load();
     }
     await loadHistory(currentSessionId);
+    if (token !== viewToken) return false;
     const prompt = typeof replacementText === "string" ? replacementText : res?.prompt || "";
     if (typeof replacementText === "string" && prompt) {
       if (inputEl) { inputEl.value = prompt; shell?.growInput?.(); }
@@ -100,18 +108,21 @@ const messageHandlers = {
   onEdit: (messageId, nextText) => rewindAndOptionallyResend(messageId, nextText),
   onRegenerate: async () => {
     if (!currentSessionId || activeTurn) return;
+    const token = viewToken;
     try {
       const res = await fetchJson("/api/chat/sessions/" + encodeURIComponent(currentSessionId) + "/rewind", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: "{}",
       });
+      if (token !== viewToken) { await chatList.load(); return; }
       const nextSessionId = res?.session_id || currentSessionId;
       if (nextSessionId !== currentSessionId) {
         currentSessionId = nextSessionId;
         await chatList.load();
       }
       await loadHistory(currentSessionId);
+      if (token !== viewToken) return;
       if (res?.prompt && inputEl) {
         inputEl.value = res.prompt;
         shell?.growInput?.();
@@ -124,6 +135,7 @@ const messageHandlers = {
   onUndo: () => rewindAndOptionallyResend(null, null),
   onBranch: async (messageId) => {
     if (!currentSessionId) return;
+    const token = viewToken;
     try {
       const res = await fetchJson("/api/chat/sessions/" + encodeURIComponent(currentSessionId) + "/branch", {
         method: "POST",
@@ -132,7 +144,7 @@ const messageHandlers = {
       });
       const nextId = res?.session_id || res?.session?.id || res?.id;
       await chatList.load();
-      if (nextId) await selectSession(nextId);
+      if (nextId && token === viewToken) await selectSession(nextId);
       showToast("Branched from message");
     } catch (err) {
       showToast("Could not branch chat: " + err.message);
@@ -252,10 +264,12 @@ function restoreDraft() {
   shell?.growInput?.();
 }
 async function loadHistory(id) {
+  const historyToken = viewToken;
   const [payload, attData] = await Promise.all([
     fetchJson("/hermes/api/sessions/" + encodeURIComponent(id) + "/messages?order=oldest"),
     fetchJson("/api/chat/sessions/" + encodeURIComponent(id) + "/attachments").catch(() => ({ attachments: [] })),
   ]);
+  if (historyToken !== viewToken || id !== currentSessionId) return;
   clearMessages();
   renderHistory(payload?.data || [], { ...historyHelpers, sessionId: id, attachments: attData?.attachments || [] });
   scrollMessagesToEnd();
@@ -264,6 +278,7 @@ async function selectSession(id) {
   if (inputEl) saveDraft();
   currentSessionId = id;
   attachments.reset();
+  attachments.enter(id);
   const token = ++viewToken;
   activeTurn = null;
   setStreaming(false);
@@ -285,16 +300,18 @@ async function selectSession(id) {
     chatList.markRead(id);
     await flow.resumeTurn(id, token);
   } catch (error) {
+    if (token !== viewToken) return;
     showError("Chat unavailable: " + error.message);
     chatList.load();
   } finally {
-    if (messagesEl) delete messagesEl.dataset.loading;
+    if (messagesEl && token === viewToken) delete messagesEl.dataset.loading;
   }
 }
 function startNewChat() {
   if (inputEl) saveDraft();
   currentSessionId = null;
   attachments.reset();
+  attachments.enter("new");
   viewToken++;
   activeTurn = null;
   showError("");
