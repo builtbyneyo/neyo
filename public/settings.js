@@ -300,7 +300,7 @@ export function initSettings({ modelPicker }) {
   function shut() {
     if (layer.hidden) return;
     closeSelect();
-    hideMotion(layer, 150);
+    hideMotion(layer, phone() ? 200 : 100);
     document.querySelector("#account-btn")?.focus();
   }
 

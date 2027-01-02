@@ -17,6 +17,10 @@
 
 @media (max-width: 768px) {
   #sidebar {
+    transition: transform 100ms ease-in;
+  }
+
+  #app[data-drawer="open"] #sidebar {
     transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
@@ -24,22 +28,38 @@
     display: block;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 130ms ease;
+    transition: opacity 100ms ease-in;
   }
 
   #app[data-drawer="open"] #backdrop {
     opacity: 1;
     pointer-events: auto;
+    transition: opacity 130ms ease;
+  }
+
+  .settings-layer {
+    transition: opacity 180ms ease-out;
+  }
+
+  .settings-layer.motion-leave,
+  .settings-layer.motion-leave .settings-dialog {
+    transition:
+      opacity 200ms ease-in,
+      transform 200ms ease-in;
   }
 }
 
 #account-menu,
-#model-picker,
-#model-picker-backdrop,
-.settings-layer {
+#model-picker[data-layout="popover"] {
   transition:
     opacity 120ms cubic-bezier(0.16, 1, 0.3, 1),
     transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#model-picker[data-layout="popover"].motion-leave {
+  transition:
+    opacity 50ms ease-in,
+    transform 50ms ease-in;
 }
 
 #model-picker[data-layout="sheet"],
@@ -47,6 +67,23 @@
   transition:
     opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
     transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.settings-layer {
+  transition: opacity 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.settings-dialog {
+  transition:
+    opacity 150ms ease,
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.settings-layer.motion-leave,
+.settings-layer.motion-leave .settings-dialog {
+  transition:
+    opacity 100ms ease-in,
+    transform 100ms ease-in;
 }
 
 .motion-enter,
@@ -67,16 +104,10 @@
   transform: translateY(100%);
 }
 
-.settings-dialog.motion-enter,
-.settings-dialog.motion-leave {
+.settings-layer.motion-enter .settings-dialog,
+.settings-layer.motion-leave .settings-dialog {
   opacity: 0;
   transform: scale(0.98);
-}
-
-.settings-dialog {
-  transition:
-    opacity 150ms ease,
-    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 button {
@@ -125,7 +156,7 @@ button:active {
 
 #voice-stage[data-status="listening"] #voice-orb,
 #voice-stage[data-status="speaking"] #voice-orb {
-  animation: orb-form 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: orb-form 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes orb-form {

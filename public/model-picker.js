@@ -163,7 +163,7 @@ export function initModelPicker({ pill, label, shortModelName }) {
       place();
       if (mobile) showMotion(backdrop);
     } else {
-      hideMotion(menu, mobile ? 200 : 120);
+      hideMotion(menu, mobile ? 200 : 50);
       hideMotion(backdrop, 200);
     }
   }
