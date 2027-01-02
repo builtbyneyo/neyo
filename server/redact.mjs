@@ -1,4 +1,5 @@
 import { readWebappToken } from "./webapp.mjs";
+import { cachedProfileKeys } from "./profile-scope.mjs";
 
 // One streaming redactor for every turn path. Each channel (text, reasoning, tool)
 // keeps its own tail so a secret split across events is never emitted in pieces.
@@ -7,7 +8,15 @@ export function secretList(config) {
   if (config?.hermesApiKey) secrets.push(String(config.hermesApiKey));
   const token = readWebappToken(config || {});
   if (token) secrets.push(token);
-  return [...new Set(secrets.filter(Boolean))];
+  secrets.push(...cachedProfileKeys());
+  return [...new Set(secrets.filter(Boolean))].sort((a, b) => b.length - a.length);
+}
+
+// Refresh in-memory profile keys without rereading the webapp token for every chunk.
+export function currentSecretList(initial) {
+  const keys = cachedProfileKeys();
+  if (keys.every((key) => initial.includes(key))) return initial;
+  return [...new Set([...initial, ...keys].filter(Boolean))].sort((a, b) => b.length - a.length);
 }
 
 export function redactSecrets(secrets, text) {
@@ -30,12 +39,17 @@ function holdLength(text, secrets) {
   return best;
 }
 
-export function createStreamRedactor(secrets) {
-  const needles = [...new Set((secrets || []).filter((s) => typeof s === "string" && s.length > 0))];
+export function createStreamRedactor(secrets, refresh = null) {
+  let needles = [...new Set((secrets || []).filter((s) => typeof s === "string" && s.length > 0))];
   const tails = new Map();
 
+  function update() {
+    if (refresh) needles = [...new Set(refresh().filter((s) => typeof s === "string" && s.length > 0))];
+  }
+
   function push(channel, chunk) {
-    if (!needles.length) return String(chunk ?? "");
+    update();
+    if (!needles.length && !tails.get(channel)) return String(chunk ?? "");
     let pending = (tails.get(channel) || "") + String(chunk ?? "");
     pending = redactSecrets(needles, pending);
     const hold = holdLength(pending, needles);
@@ -45,6 +59,7 @@ export function createStreamRedactor(secrets) {
   }
 
   function flush(channel) {
+    update();
     const pending = tails.get(channel) || "";
     tails.set(channel, "");
     return redactSecrets(needles, pending);

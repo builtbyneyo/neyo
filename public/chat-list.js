@@ -240,16 +240,19 @@ export function createChatList(opts) {
     }).filter((s) => s.id);
   }
   async function load() {
+    const bot = document.documentElement.dataset.bot || "default";
     if (sessionsEl && !sessionsEl.childElementCount) sessionsEl.dataset.loading = "true";
     try {
-      const bot = document.documentElement.dataset.bot || "default";
       const payload = await fetchJson("/api/chat/sessions?limit=200" + (bot !== "default" ? "&profile=" + encodeURIComponent(bot) : ""));
+      if (bot !== (document.documentElement.dataset.bot || "default")) return;
       allSessions = normalize(payload);
       render();
       refreshEmptyCount();
     } catch {
+      if (bot !== (document.documentElement.dataset.bot || "default")) return;
       try {
-        const fb = await fetchJson("/hermes/api/sessions?limit=100");
+        const fb = await fetchJson("/hermes/api/sessions?limit=100" + (bot !== "default" ? "&profile=" + encodeURIComponent(bot) : ""));
+        if (bot !== (document.documentElement.dataset.bot || "default")) return;
         allSessions = normalize(fb);
         render();
       } catch (err) {

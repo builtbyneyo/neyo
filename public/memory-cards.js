@@ -19,11 +19,11 @@ function cardFor(item, profile) {
   actions.className = "agent-card-actions";
   const discard = document.createElement("button");
   discard.type = "button";
-  discard.className = "agent-btn";
+  discard.className = "agent-btn agent-btn-deny";
   discard.textContent = "Discard";
   const approve = document.createElement("button");
   approve.type = "button";
-  approve.className = "agent-btn";
+  approve.className = "agent-btn agent-btn-once";
   approve.textContent = "Approve";
   const error = document.createElement("p");
   error.className = "agent-card-error";

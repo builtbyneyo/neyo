@@ -1,12 +1,13 @@
-import { createStreamRedactor, redactSecrets, secretList } from "./redact.mjs";
+import { createStreamRedactor, currentSecretList, redactSecrets, secretList } from "./redact.mjs";
 
 const BINARY_TYPE = /^(image\/|audio\/|video\/|font\/|application\/pdf|application\/octet-stream)/i;
 
 // Single response choke point: redacts configured secrets from every text, JSON,
 // export, and SSE stream response, including secrets split across streamed chunks.
 export function guardResponse(res, config) {
-  const secrets = secretList(config);
-  if (!secrets.length) return;
+  let secrets = secretList(config);
+  if (!secrets.length && !config?.hermesWebappUrl) return;
+  const refresh = () => (secrets = currentSecretList(secrets));
   const origWriteHead = res.writeHead.bind(res);
   const origWrite = res.write.bind(res);
   const origEnd = res.end.bind(res);
@@ -37,9 +38,10 @@ export function guardResponse(res, config) {
   }
 
   res.writeHead = (statusCode, statusMessage, headers) => {
+    refresh();
     const hdrs = typeof statusMessage === "object" ? statusMessage : headers;
     inspectType(hdrs);
-    if (!binary && hdrs) {
+    if (!binary && hdrs && (secrets.length || config?.hermesWebappUrl)) {
       const cleaned = stripLength(hdrs);
       return typeof statusMessage === "object"
         ? origWriteHead(statusCode, cleaned)
@@ -52,7 +54,9 @@ export function guardResponse(res, config) {
 
   res.write = (chunk, encoding, cb) => {
     if (binary || chunk == null) return origWrite(chunk, encoding, cb);
-    if (!redactor) redactor = createStreamRedactor(secrets);
+    if (!secrets.length) refresh();
+    if (!secrets.length && !redactor) return origWrite(chunk, encoding, cb);
+    if (!redactor) redactor = createStreamRedactor(secrets, refresh);
     const text = Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk);
     const out = redactor.push("http", text);
     if (!out) {
@@ -76,7 +80,9 @@ export function guardResponse(res, config) {
       if (tail) return origEnd(tail, "utf8", doneCb);
       return origEnd(doneCb);
     }
+    refresh();
     if (chunk != null && typeof chunk !== "function") {
+      if (!secrets.length) return origEnd(chunk, encoding, cb);
       const text = Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk);
       const safe = redactSecrets(secrets, text);
       if (res.headersSent === false && res.hasHeader("content-length")) {

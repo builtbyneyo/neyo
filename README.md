@@ -40,7 +40,7 @@ Some chat actions use the Hermes web app that the gateway can serve on loopback 
 - **Save to Hermes** needs that web app. If the web app is not running, Neyo hides **Save to Hermes** instead of leaving a dead menu item.
 - Search, export, branch, and deletion still work through the Hermes API server when the web app is off.
 
-Set `hermesWebappUrl` (or `HERMES_WEBAPP_URL`) and `hermesHome` (or `HERMES_HOME`) when the web app is enabled. If those are unset, Neyo treats the web app as unavailable.
+When started with `npm start`, Neyo discovers the enabled web app of a local Hermes installation from its Hermes home and configuration. Bot profile keys are managed entirely on the Neyo server. Explicit web app and Hermes home settings override discovery.
 
 ## Neyo Voice
 

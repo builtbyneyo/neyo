@@ -2,7 +2,7 @@ import { rememberSessionProfile, scopedHermes, currentProfile } from "./profile-
 import { recordTurnEvent, settleSessionControlsOnStop, startRunControlObserver } from "./agent-controls.mjs";
 import { DEFAULT_TONE, hermesHeaders, hermesJson, redact } from "./hermes.mjs";
 import { hermesDefaultModel } from "./defaults.mjs";
-import { createStreamRedactor, redactSecrets, redactValue, secretList } from "./redact.mjs";
+import { createStreamRedactor, currentSecretList, redactSecrets, redactValue, secretList } from "./redact.mjs";
 import { streamWebappTurn, webappConfigured } from "./webapp.mjs";
 import { applyPendingTrim } from "./branch-trim.mjs";
 import { publicData, upstreamPath } from "./branch-state.mjs";
@@ -330,7 +330,7 @@ async function startTurnBody(config, store, input) {
     secrets: secretList(config),
   };
   turn.onCancelled = () => settleSessionControlsOnStop(store, turn.sessionId, turn.message);
-  turn.redactor = createStreamRedactor(turn.secrets);
+  turn.redactor = createStreamRedactor(turn.secrets, () => (turn.secrets = currentSecretList(turn.secrets)));
   turn.runIdReady = new Promise((resolve) => { turn.resolveRunId = resolve; });
   store.turns.set(turn.id, turn);
   if (turn.sessionId) store.bySession.set(turn.sessionId, turn.id);

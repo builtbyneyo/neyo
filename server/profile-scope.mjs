@@ -73,7 +73,7 @@ async function dashboard(config, method, requestPath, body) {
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: "manual",
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(method === "POST" && requestPath === "/api/profiles" ? 60000 : 15000),
     });
     const text = await response.text();
     let data = null;
@@ -105,6 +105,7 @@ async function loadProfileKey(config, profile) {
     const status = await probeProfile(config, profile, revealed.data.value);
     if (status === 200) return { ok: true, key: revealed.data.value };
     if (status !== 401) return { ok: false, status, error: "profile_unavailable" };
+    return { ok: false, status: 502, error: "profile_key_rejected" };
   } else if (revealed.status === 429) {
     return { ok: false, status: 429, error: "profile_key_busy" };
   } else if (revealed.status !== 404 && revealed.status !== 200) {

@@ -37,6 +37,7 @@ export async function readMemory(config, profile) {
       agent,
       user,
       pending: pending.status === 200 ? pending.data.items : [],
+      ...(pending.status === 200 ? {} : { pendingError: true }),
       canEdit: true,
       canDelete: true,
     },

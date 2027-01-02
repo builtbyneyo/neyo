@@ -1,4 +1,5 @@
 import { openSessionMenu, showToast } from "./chat-menu.js";
+import { registerOverlay } from "./overlay-stack.js";
 
 const botsSection = document.querySelector("#bots-section");
 const botsEl = document.querySelector("#bots");
@@ -11,6 +12,8 @@ let expanded = false;
 let activeBot = "default";
 let loadError = false;
 let hooks = {};
+let openSeq = 0;
+let loadSeq = 0;
 
 export function activeBotId() {
   return activeBot || "default";
@@ -109,13 +112,16 @@ function render() {
 }
 
 export async function loadBots() {
+  const seq = ++loadSeq;
   try {
     const response = await fetch("/api/bots");
     const payload = await response.json();
     if (!response.ok) throw new Error("bots");
+    if (seq !== loadSeq) return;
     bots = Array.isArray(payload?.bots) ? payload.bots : [];
     loadError = false;
   } catch {
+    if (seq !== loadSeq) return;
     bots = [];
     loadError = true;
   }
@@ -126,27 +132,32 @@ function setActive(id) {
   activeBot = id || "default";
   document.documentElement.dataset.bot = activeBot;
   const bot = bots.find((item) => item.id === activeBot);
-  const title = document.querySelector("#chat-title-text");
-  const wrap = document.querySelector("#chat-title");
-  if (title && bot) {
-    title.textContent = bot.name;
+  if (bot) {
+    document.documentElement.dataset.botName = bot.name;
+    const title = document.querySelector("#chat-title-text");
+    const wrap = document.querySelector("#chat-title");
+    if (title) title.textContent = bot.name;
     if (wrap) wrap.hidden = false;
   }
   render();
 }
 
 async function openBot(id) {
+  const seq = ++openSeq;
   if (hooks.saveDraft) hooks.saveDraft();
   setActive(id);
   try {
     const response = await fetch("/api/bots/" + encodeURIComponent(id) + "/sessions");
     const payload = await response.json();
+    if (seq !== openSeq) return;
+    if (!response.ok) throw new Error("bots");
     const sessions = Array.isArray(payload?.sessions) ? payload.sessions : [];
     await hooks.reloadChats?.();
+    if (seq !== openSeq) return;
     if (sessions.length) hooks.openSession?.(sessions[0].id);
     else hooks.newChat?.();
   } catch {
-    showToast("Couldn't open bot.");
+    if (seq === openSeq) showToast("Couldn't open bot.");
   }
 }
 
@@ -173,6 +184,9 @@ function openCreateDialog(trigger) {
   els.confirm.textContent = "Create";
   els.confirm.disabled = false;
   els.backdrop.hidden = false;
+  els.cancel.textContent = "Cancel";
+  els.confirm.classList.remove("danger-btn");
+  document.querySelector("#chat-dialog-desc").hidden = true;
   els.input.focus();
   let saving = false;
   const close = () => {
@@ -184,6 +198,7 @@ function openCreateDialog(trigger) {
     if (trigger?.isConnected) trigger.focus();
   };
   const cancel = () => { if (!saving) close(); };
+  registerOverlay("chat-dialog", els.backdrop, cancel);
   const submit = async () => {
     if (saving) return;
     const name = els.input.value.trim();
@@ -236,12 +251,20 @@ export function initBots(nextHooks) {
   }
   const title = document.querySelector("#chat-title");
   if (title) {
+    title.setAttribute("role", "button");
+    title.tabIndex = 0;
     title.addEventListener("click", () => {
       const bot = bots.find((item) => item.id === activeBot);
       if (bot) hooks.openBotSettings?.(bot);
     });
+    title.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        title.click();
+      }
+    });
   }
-  loadBots();
+  loadBots().then(() => setActive(activeBot));
 }
 
 export function noteSessionBot(profile) {

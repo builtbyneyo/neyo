@@ -1,5 +1,6 @@
 import { initBots, loadBots, activeBotId } from "./bots.js";
-import { initMemorySettings, openBotSettings, setMemoryProfile } from "./memory-settings.js";
+import { initMemorySettings } from "./memory-settings.js";
+import { openBotSettings } from "./bot-settings.js";
 import { initMemoryCards } from "./memory-cards.js";
 import "./overlay-stack.js";
 import { initTheme } from "./theme.js";

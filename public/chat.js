@@ -17,8 +17,9 @@ function textOf(content) {
 
 export function setChatTitle(title) {
   const label = String(title || "").trim();
-  if (titleText) titleText.textContent = label;
-  if (titleEl) titleEl.hidden = !label;
+  const bot = document.documentElement.dataset.botName || "";
+  if (titleText) titleText.textContent = bot || label;
+  if (titleEl) titleEl.hidden = !(bot || label);
   if (chatEl) chatEl.dataset.thread = label ? "open" : "";
 }
 

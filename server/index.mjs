@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { localUser } from "./sidebar.mjs";
+import { discoverHermesWebapp } from "./hermes-local.mjs";
 import { listHermesProfiles } from "./bots.mjs";
 import { handleBotRoutes } from "./bots.mjs";
 import { handleMemoryRoutes } from "./memory.mjs";
@@ -240,8 +241,8 @@ export function createNeyoServer(options = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const config = loadConfig();
-  createNeyoServer().listen(config.port, config.host, () => {
+  const config = discoverHermesWebapp(loadConfig());
+  createNeyoServer({ hermesHome: config.hermesHome, hermesWebappUrl: config.hermesWebappUrl }).listen(config.port, config.host, () => {
     console.log("Neyo listening at http://" + config.host + ":" + config.port);
   });
 }
