@@ -36,7 +36,7 @@ function decodeFrames(buffer) {
   return { messages, rest: buffer.subarray(offset) };
 }
 
-export function attachMutationSocket(server, sessions, messages) {
+export function attachMutationSocket(server, sessions, messages, hooks = {}) {
   server.on("upgrade", (req, socket) => {
     const key = req.headers["sec-websocket-key"];
     socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept(key) + "\r\n\r\n");
@@ -52,6 +52,9 @@ export function attachMutationSocket(server, sessions, messages) {
         const sid = msg.params?.session_id;
         if (msg.method === "session.resume") {
           send({ id: msg.id, result: { session_id: sid, revision: 1, execution_generation: 1 } });
+        } else if (msg.method === "session.save") {
+          if (hooks.onSave) hooks.onSave(sid);
+          send({ id: msg.id, result: { saved: true, path: "sessions/saved/" + sid + ".json" } });
         } else if (msg.method === "session.list") {
           send({ id: msg.id, result: { sessions: [...sessions.values()] } });
         } else if (msg.method === "session.mutate" && msg.params.operation === "import") {

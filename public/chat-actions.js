@@ -1,4 +1,4 @@
-import { showToast } from "./chat-menu.js";
+import { openSessionMenu, showToast } from "./chat-menu.js";
 
 const CLIP_SVG = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.6" y="0.6" width="8.8" height="8.8" rx="1.5"/><path d="M8.1 11.2H1.4Q0.6 11.2 0.6 10.4V 3.7"/></svg>';
 const EDIT_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.2 3.2l3.6 3.6-7.1 7.1H2.1v-3.6z"/></svg>';
@@ -136,30 +136,18 @@ export function attachMessageActions(article, opts) {
 }
 
 function openMessageMenu(trigger, opts) {
-  const menu = document.querySelector("#session-menu");
-  if (!menu) return;
   const items = [];
-  if (opts.isLastAssistant && opts.handlers?.onRegenerate) items.push({ id: "regenerate", label: "Regenerate", run: () => opts.handlers.onRegenerate(opts.messageId) });
-  if (opts.handlers?.onBranch) items.push({ id: "branch", label: "Branch in new chat", run: () => opts.handlers.onBranch(opts.messageId) });
-  if ((opts.isLastAssistant || opts.isLastUser) && opts.handlers?.onUndo) items.push({ id: "undo", label: "Undo last turn", run: () => opts.handlers.onUndo(opts.messageId) });
+  if (opts.isLastAssistant && opts.handlers?.onRegenerate) items.push({ id: "regenerate", label: "Regenerate" });
+  if (opts.handlers?.onBranch) items.push({ id: "branch", label: "Branch in new chat" });
+  if ((opts.isLastAssistant || opts.isLastUser) && opts.handlers?.onUndo) items.push({ id: "undo", label: "Undo last turn" });
   if (!items.length) return;
-  menu.replaceChildren();
-  for (const item of items) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "smenu-item";
-    btn.setAttribute("role", "menuitem");
-    btn.textContent = item.label;
-    btn.addEventListener("click", (event) => {
-      event.stopPropagation();
-      menu.hidden = true;
-      item.run();
-    });
-    menu.appendChild(btn);
-  }
-  const rect = trigger.getBoundingClientRect();
-  menu.hidden = false;
-  menu.style.top = Math.min(window.innerHeight - menu.offsetHeight - 8, rect.bottom + 4) + "px";
-  menu.style.left = Math.min(window.innerWidth - menu.offsetWidth - 8, Math.max(8, rect.left)) + "px";
-  trigger.setAttribute("aria-expanded", "true");
+  openSessionMenu({
+    trigger,
+    items,
+    onAction: (action) => {
+      if (action === "regenerate") opts.handlers.onRegenerate(opts.messageId);
+      else if (action === "branch") opts.handlers.onBranch(opts.messageId);
+      else if (action === "undo") opts.handlers.onUndo(opts.messageId);
+    },
+  });
 }

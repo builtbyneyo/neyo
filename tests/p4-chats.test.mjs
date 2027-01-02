@@ -48,6 +48,12 @@ function startMockHermes() {
     if (req.method === "GET" && url.pathname === "/api/sessions") {
       return send(200, { sessions: [...sessions.values()] });
     }
+    const exp = url.pathname.match(/^\/api\/sessions\/([^/]+)\/export$/);
+    if (exp && req.method === "GET") {
+      const id = decodeURIComponent(exp[1]);
+      if (!sessions.has(id)) return send(404, { error: "not_found" });
+      return send(200, { session: sessions.get(id), messages: messages.get(id) || [] });
+    }
     if (req.method === "POST" && url.pathname === "/api/sessions") {
       const body = await readJson(req);
       const id = "s" + (sessions.size + 10);
@@ -116,6 +122,12 @@ function startMockHermes() {
     }
     if (req.method === "GET" && url.pathname === "/api/sessions") {
       return send(200, { sessions: [...sessions.values()] });
+    }
+    const exp = url.pathname.match(/^\/api\/sessions\/([^/]+)\/export$/);
+    if (exp && req.method === "GET") {
+      const id = decodeURIComponent(exp[1]);
+      if (!sessions.has(id)) return send(404, { error: "not_found" });
+      return send(200, { session: sessions.get(id), messages: messages.get(id) || [] });
     }
     send(404, { error: "not_found" });
   });

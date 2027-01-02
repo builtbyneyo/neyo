@@ -196,6 +196,10 @@ test("real Hermes unread, archive, hide, restore, export and list", { skip, time
   row = listed.find((item) => (item.session_id || item.id) === id);
   if (Boolean(row?.hidden) !== false) throw new Error("restore row " + JSON.stringify(row) + " matches " + JSON.stringify(listed.filter((item) => (item.session_id || item.id) === id)));
 
+  const saved = await ctx.call("/api/chat/sessions/" + id + "/save", { method: "POST", headers: json, body: "{}" });
+  assert.equal(saved.status, 200, saved.text);
+  assert.equal(Boolean(saved.data?.saved), true, saved.text);
+
   const exported = await ctx.call("/api/chat/sessions/" + id + "/export");
   assert.equal(exported.status, 200, exported.text.slice(0, 200));
   assert.equal(/"system_prompt"\s*:/.test(exported.text), false);

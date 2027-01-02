@@ -67,6 +67,12 @@ function mockHermes() {
       }
       if (req.method === "DELETE") { sessions.delete(id); messages.delete(id); return send(200, { deleted: true }); }
     }
+    const exp = url.pathname.match(/^\/api\/sessions\/([^/]+)\/export$/);
+    if (exp && req.method === "GET") {
+      const id = decodeURIComponent(exp[1]);
+      if (!sessions.has(id)) return send(404, { error: "not_found" });
+      return send(200, { session: sessions.get(id), messages: messages.get(id) || [] });
+    }
     const msg = url.pathname.match(/^\/api\/sessions\/([^/]+)\/messages$/);
     if (msg && req.method === "GET") {
       const id = decodeURIComponent(msg[1]);

@@ -339,6 +339,7 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
       if (webappConfigured(config)) {
         const r = await webappJson(config, "GET", "/api/sessions/" + encodeURIComponent(id) + "/export");
         if (r.status === 200 && r.data) return json(res, 200, stripExport(r.data)), true;
+        if (r.status >= 400) return json(res, r.status, r.data ?? { error: "export_failed" }), true;
       }
       const [meta, msgs] = await Promise.all([
         hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(id)),
