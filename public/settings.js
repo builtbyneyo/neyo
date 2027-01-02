@@ -328,7 +328,7 @@ export function initSettings({ modelPicker }) {
         defaultChanged = true;
       }
     } catch {}
-    if (!layer.hidden && (section === "connection" || section === "about" || (section === "model" && defaultChanged))) render();
+    if (!layer.hidden && content.dataset.botPage !== "true" && (section === "connection" || section === "about" || (section === "model" && defaultChanged))) render();
   }
 
   function open() {

@@ -1,3 +1,4 @@
+import { initSkillsTools } from "./skills-tools.js";
 import { openConfirmDialog, showToast } from "./chat-menu.js";
 import { initBotSettings } from "./bot-settings.js";
 
@@ -273,4 +274,5 @@ export function initMemorySettings() {
   const observer = new MutationObserver(() => ensureMemoryNav());
   observer.observe(document.body, { childList: true, subtree: true });
   initBotSettings();
+  initSkillsTools();
 }

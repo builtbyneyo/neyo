@@ -275,7 +275,7 @@ export function initAttachments(options = {}) {
   }
   if (menu) {
     menu.addEventListener("click", (e) => {
-      const btn = e.target.closest(".attach-menu-item");
+      const btn = e.target.closest('[data-attach-action="file"]');
       if (!btn) return;
       closeMenu(false);
       if (fileInput) {
@@ -320,7 +320,7 @@ export function initAttachments(options = {}) {
 
   document.addEventListener("click", (e) => {
     if (!isMenuOpen()) return;
-    if (menu.contains(e.target) || attachBtn?.contains(e.target)) return;
+    if (menu.contains(e.target) || attachBtn?.contains(e.target) || e.target.closest?.("#tools-submenu")) return;
     closeMenu(true);
   });
 

@@ -311,7 +311,7 @@ for (const file of files) {
     if (SOURCE_EXTS.has(ext) && SELF.has(file) === false && sourcePatchToken(text, ext)) errors.push(`patch-era identifier "${sourcePatchToken(text, ext)}" in ${file}`);
   }
 }
-const allowedStyles = new Set(["public/app.css", "public/motion.css", "public/chats.css", "public/chat-panels.css", "public/attachments.css", "public/speech.css", "public/agent-cards.css", "public/bots.css"]);
+const allowedStyles = new Set(["public/app.css", "public/motion.css", "public/chats.css", "public/chat-panels.css", "public/attachments.css", "public/speech.css", "public/agent-cards.css", "public/bots.css", "public/automation.css"]);
 if (stylesheets.some((file) => !allowedStyles.has(file)) || stylesheets.length > allowedStyles.size) errors.push("unexpected stylesheets: " + stylesheets.join(", "));
 for (const file of stylesheets) {
   try {
