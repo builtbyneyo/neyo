@@ -1,5 +1,6 @@
 import { newTurnId, readDraft, readEvents, readPending, writeDraft, writePending } from "./conversation.js";
 import { scrollMessagesToEnd, setChatTitle } from "./chat.js";
+import { renderSentAttachments } from "./attachments.js";
 import { selectedModel } from "./model-picker.js";
 
 async function fetchJson(url) {
@@ -98,6 +99,8 @@ export function createTurnFlow(ctx) {
           turnId: turn.turnId,
           sessionId: turn.sessionId || undefined,
           message: turn.message,
+          attachmentIds: turn.attachmentIds?.length ? turn.attachmentIds : undefined,
+          draftScope: !turn.sessionId && turn.draftScope ? turn.draftScope : undefined,
           model: (turn.sessionId ? selectedModel() : ctx.newChatModel?.() || "") || undefined,
           reasoningEffort: ctx.modelPicker.effort?.() || undefined,
         }),
@@ -107,6 +110,7 @@ export function createTurnFlow(ctx) {
       ctx.setStreaming(false);
       ctx.activeTurn = null;
       if (ctx.inputEl) ctx.inputEl.value = turn.message;
+      if (turn.attachments?.length) ctx.attachments?.restore(turn.attachments);
       ctx.shell?.growInput?.();
       writeDraft(ctx.draftKey(), turn.message);
       ctx.showRecovery("Neyo could not reach its server. Your message was kept.", { retry: true });
@@ -118,6 +122,7 @@ export function createTurnFlow(ctx) {
       ctx.setStreaming(false);
       ctx.activeTurn = null;
       if (ctx.inputEl) ctx.inputEl.value = turn.message;
+      if (turn.attachments?.length) ctx.attachments?.restore(turn.attachments);
       ctx.shell?.growInput?.();
       writeDraft(ctx.draftKey(), turn.message);
       ctx.showRecovery(data?.message || "The message was not sent. Your message was kept.", { retry: true });
@@ -147,8 +152,14 @@ export function createTurnFlow(ctx) {
   }
   async function handleSubmit() {
     if (!ctx.inputEl || ctx.activeTurn) return;
+    const attachErr = ctx.attachments?.getBlockingError?.() || "";
+    if (attachErr) {
+      ctx.showError(attachErr);
+      return;
+    }
     const text = ctx.inputEl.value.trim();
-    if (!text) return;
+    const readyAtts = ctx.attachments?.getReady?.() || [];
+    if (!text && !readyAtts.length) return;
     if (!ctx.hermesState.reachable || ctx.hermesState.authorized === false || !ctx.hermesState.supported) {
       writeDraft(ctx.draftKey(), ctx.inputEl.value);
       ctx.showRecovery(ctx.bannerEl?.textContent || "Hermes is unavailable. Your message was kept.", { retry: true });
@@ -156,15 +167,28 @@ export function createTurnFlow(ctx) {
     }
     const reuse = ctx.retryTurnId;
     ctx.retryTurnId = null;
-    const turn = { turnId: reuse || newTurnId(), message: text, sessionId: ctx.currentSessionId };
-    if (!ctx.currentSessionId) setChatTitle(text.slice(0, 60));
+    const sentAtts = ctx.attachments?.consumeReady?.() || [];
+    const draftScope = ctx.attachments?.getDraftScope?.() || "";
+    const turn = {
+      turnId: reuse || newTurnId(),
+      message: text,
+      sessionId: ctx.currentSessionId,
+      attachmentIds: sentAtts.map((a) => a.id),
+      attachments: sentAtts,
+      draftScope,
+    };
+    if (!ctx.currentSessionId) setChatTitle((text || sentAtts[0]?.name || "New chat").slice(0, 60));
     const userArticle = document.createElement("article");
     userArticle.className = "message";
     userArticle.dataset.role = "user";
-    const bubble = document.createElement("div");
-    bubble.className = "message-bubble";
-    bubble.textContent = text;
-    userArticle.appendChild(bubble);
+    const attWrap = renderSentAttachments(sentAtts, ctx.currentSessionId || draftScope);
+    if (attWrap) userArticle.appendChild(attWrap);
+    if (text) {
+      const bubble = document.createElement("div");
+      bubble.className = "message-bubble";
+      bubble.textContent = text;
+      userArticle.appendChild(bubble);
+    }
     ctx.messagesEl.appendChild(userArticle);
     scrollMessagesToEnd();
     await sendTurn(turn);

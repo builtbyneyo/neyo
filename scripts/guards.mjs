@@ -285,8 +285,8 @@ for (const file of files) {
     if (SOURCE_EXTS.has(ext) && SELF.has(file) === false && sourcePatchToken(text, ext)) errors.push(`patch-era identifier "${sourcePatchToken(text, ext)}" in ${file}`);
   }
 }
-const allowedStyles = new Set(["public/app.css", "public/motion.css", "public/chats.css", "public/chat-panels.css"]);
-if (stylesheets.some((file) => !allowedStyles.has(file)) || stylesheets.length > 4) errors.push("unexpected stylesheets: " + stylesheets.join(", "));
+const allowedStyles = new Set(["public/app.css", "public/motion.css", "public/chats.css", "public/chat-panels.css", "public/attachments.css"]);
+if (stylesheets.some((file) => !allowedStyles.has(file)) || stylesheets.length > 5) errors.push("unexpected stylesheets: " + stylesheets.join(", "));
 for (const file of stylesheets) {
   try {
     const cssText = fs.readFileSync(file, 'utf8');

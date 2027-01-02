@@ -14,7 +14,9 @@ const chromePath = process.env.CHROME_PATH || [
   "/usr/bin/google-chrome-stable",
   "/usr/bin/chromium",
   "/usr/bin/chromium-browser",
-].find((p) => existsSync(p));
+  path.join(process.env.PROGRAMFILES || "", "Google", "Chrome", "Application", "chrome.exe"),
+  path.join(process.env.LOCALAPPDATA || "", "hermes", "tools", "chromium-1254", "chrome-win64", "chrome.exe"),
+].filter(Boolean).find((p) => existsSync(p));
 
 function mockHermes() {
   const sessions = [
@@ -102,6 +104,7 @@ test("hover keeps size and position of controls on approved screens", { timeout:
     try { ws?.close(); } catch {}
     await closeChrome(launched);
     app.close();
+    mock.closeAllConnections?.();
     mock.close();
     rmSync(dataDir, { recursive: true, force: true });
   }

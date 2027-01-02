@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { SESSION_ID, hermesJson } from "./hermes.mjs";
-import { webappConfigured, webappJson, webappRpc } from "./webapp.mjs";
+import { fallbackSearch, forkBranch, mutateSession } from "./chat-branch.mjs";
+import { resolveUnknownExecutions, webappConfigured, webappJson, webappRpc } from "./webapp.mjs";
 
 const SESSION_UPDATE_KEYS = ["title", "pinned", "archived", "hidden", "unread"];
 
@@ -105,83 +106,6 @@ async function listAllSessions(config) {
   return { status: 200, data: { sessions, data: sessions } };
 }
 
-async function mutateSession(config, sessionId, operation, payload) {
-  if (!webappConfigured(config)) return { ok: false, error: "webapp_unavailable" };
-  const info = await webappRpc(config, "session.resume", { session_id: sessionId });
-  if (!info.ok) return { ok: false, error: info.error || "resume_failed" };
-  const rev = info.result?.revision ?? info.result?.runtime_revision ?? 0;
-  const gen = info.result?.execution_generation ?? info.result?.runtime_generation;
-  const params = {
-    session_id: sessionId,
-    operation,
-    request_id: operation + ":" + randomUUID(),
-    expected_revision: rev,
-    payload,
-  };
-  if (gen !== undefined && gen !== null) params.expected_generation = gen;
-  return webappRpc(config, "session.mutate", params);
-}
-
-async function fallbackSearch(config, q) {
-  const list = await hermesJson(config, "GET", "/api/sessions?limit=100");
-  if (list.status !== 200) return list;
-  const needle = q.toLowerCase();
-  const sessions = Array.isArray(list.data?.sessions) ? list.data.sessions : [];
-  const results = [];
-  for (const s of sessions) {
-    const id = String(s.session_id || s.id || "");
-    const title = String(s.title || "");
-    if (title.toLowerCase().includes(needle)) {
-      results.push({ session_id: id, title, snippet: "", matched_in: "title" });
-      continue;
-    }
-    if (!SESSION_ID.test(id)) continue;
-    const msgs = await hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(id) + "/messages");
-    const arr = Array.isArray(msgs.data?.data) ? msgs.data.data : Array.isArray(msgs.data?.messages) ? msgs.data.messages : [];
-    const hit = arr.find((m) => String(m.content || "").toLowerCase().includes(needle));
-    if (hit) {
-      const content = String(hit.content || "");
-      const idx = content.toLowerCase().indexOf(needle);
-      const start = Math.max(0, idx - 36);
-      const snippet = content.slice(start, Math.min(content.length, idx + q.length + 64));
-      results.push({ session_id: id, title, snippet, matched_in: "message" });
-    }
-  }
-  return { status: 200, data: { results } };
-}
-
-
-async function importBranchPrefix(config, sessionId, messageId) {
-  const msgRes = await hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(sessionId) + "/messages");
-  if (msgRes.status !== 200) return { ok: false, error: "session_not_found" };
-  const messages = Array.isArray(msgRes.data?.data) ? msgRes.data.data : Array.isArray(msgRes.data?.messages) ? msgRes.data.messages : [];
-  let end = messages.length;
-  if (messageId !== null) {
-    const start = messages.findIndex((row) => Number(row.id) === Number(messageId));
-    if (start < 0) return { ok: false, error: "message_not_found" };
-    for (let i = start + 1; i < messages.length; i++) {
-      if (messages[i].role === "user") { end = i; break; }
-    }
-  }
-  const kept = messages.slice(0, end)
-    .filter((row) => row.role === "user" || row.role === "assistant")
-    .map((row) => ({ role: row.role, content: row.content == null ? "" : row.content }));
-  const meta = await hermesJson(config, "GET", "/api/sessions/" + encodeURIComponent(sessionId));
-  const title = String(meta.data?.session?.title || meta.data?.title || "Chat") + " branch";
-  const newId = "local-branch" + randomUUID().replace(/-/g, "");
-  const imported = await webappRpc(config, "session.mutate", {
-    session_id: newId,
-    operation: "import",
-    request_id: "import:" + randomUUID(),
-    expected_revision: 0,
-    payload: { sessions: [{ id: newId, title, messages: kept }] },
-  });
-  if (!imported.ok || !(imported.result?.imported_ids || []).includes(newId)) {
-    return { ok: false, error: imported.error || "import_failed" };
-  }
-  return { ok: true, sessionId: newId };
-}
-
 async function handleRewind(config, sessionId, body) {
   const targetMessageId = body.targetMessageId ? Number(body.targetMessageId) : null;
   if (targetMessageId !== null && (!Number.isInteger(targetMessageId) || targetMessageId <= 0)) {
@@ -211,7 +135,7 @@ async function handleRewind(config, sessionId, body) {
   return { status: 200, data: { rewound: true, mode: "hermes_rewind", session_id: sessionId, prompt: String(target.content || ""), target_message_id: target.id } };
 }
 
-export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, query, readJson }) {
+export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, query, readJson, store }) {
   const p = url.pathname;
 
   if (p === "/api/chat/search") {
@@ -224,7 +148,7 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
       const r = await webappJson(config, "GET", "/api/sessions/search?q=" + encodeURIComponent(q));
       if (r.status === 200 && r.data) return json(res, 200, r.data), true;
     }
-    const fb = await fallbackSearch(config, q);
+    const fb = await fallbackSearch(config, q, SESSION_ID);
     return json(res, fb.status, fb.data ?? { error: "search_failed" }), true;
   }
 
@@ -248,32 +172,37 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
 
   if (p === "/api/chat/sessions/empty/count") {
     if (req.method !== "GET") return json(res, 405, { error: "method_not_allowed" }), true;
-    if (webappConfigured(config)) {
-      const r = await webappJson(config, "GET", "/api/sessions/empty/count");
-      if (r.status === 200 && r.data) return json(res, 200, r.data), true;
-    }
+    if (!query(url, ["exclude"])) return json(res, 400, { error: "invalid_query" }), true;
+    const exclude = url.searchParams.get("exclude") || "";
     const list = await hermesJson(config, "GET", "/api/sessions?limit=200");
     if (list.status !== 200) return json(res, list.status, list.data ?? { error: "hermes_error" }), true;
-    const sessions = Array.isArray(list.data?.sessions) ? list.data.sessions : [];
-    const count = sessions.filter((s) => Number(s.message_count || 0) === 0).length;
+    const sessions = Array.isArray(list.data?.data) ? list.data.data : Array.isArray(list.data?.sessions) ? list.data.sessions : [];
+    const count = sessions.filter((s) => {
+      const id = String(s.session_id || s.id || "");
+      return id && id !== exclude && Number(s.message_count || 0) === 0 && !store?.bySession?.has(id);
+    }).length;
     return json(res, 200, { count }), true;
   }
 
   if (p === "/api/chat/sessions/empty") {
     if (req.method !== "DELETE") return json(res, 405, { error: "method_not_allowed" }), true;
-    if (webappConfigured(config)) {
-      const r = await webappJson(config, "DELETE", "/api/sessions/empty");
-      if (r.status >= 200 && r.status < 300) return json(res, 200, r.data ?? { deleted: 0 }), true;
-    }
+    if (!query(url, ["exclude"])) return json(res, 400, { error: "invalid_query" }), true;
+    const exclude = url.searchParams.get("exclude") || "";
     const list = await hermesJson(config, "GET", "/api/sessions?limit=200");
     if (list.status !== 200) return json(res, list.status, list.data ?? { error: "hermes_error" }), true;
-    const empty = (Array.isArray(list.data?.sessions) ? list.data.sessions : []).filter((s) => Number(s.message_count || 0) === 0);
+    const empty = (Array.isArray(list.data?.data) ? list.data.data : Array.isArray(list.data?.sessions) ? list.data.sessions : []).filter((s) => {
+      const id = String(s.session_id || s.id || "");
+      return id && id !== exclude && Number(s.message_count || 0) === 0 && !store?.bySession?.has(id);
+    });
     let deleted = 0;
     for (const s of empty) {
       const id = String(s.session_id || s.id || "");
       if (!SESSION_ID.test(id)) continue;
       const d = await hermesJson(config, "DELETE", "/api/sessions/" + encodeURIComponent(id));
-      if (d.status >= 200 && d.status < 300) deleted++;
+      if (d.status >= 200 && d.status < 300) {
+        deleted++;
+        store?.attachments?.deleteForSession(id);
+      }
     }
     return json(res, 200, { deleted }), true;
   }
@@ -322,7 +251,12 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
       return json(res, r.status, r.data ?? { error: "hermes_error" }), true;
     }
     if (req.method === "DELETE") {
-      const r = await hermesJson(config, "DELETE", "/api/sessions/" + encodeURIComponent(id));
+      let r = await hermesJson(config, "DELETE", "/api/sessions/" + encodeURIComponent(id));
+      if (r.status === 500 || r.status === 409) {
+        const rec = await resolveUnknownExecutions(config, id);
+        if (rec.resolved > 0) r = await hermesJson(config, "DELETE", "/api/sessions/" + encodeURIComponent(id));
+      }
+      if (r.status >= 200 && r.status < 300) store?.attachments?.deleteForSession(id);
       return json(res, r.status, r.data ?? { error: "hermes_error" }), true;
     }
     return json(res, 405, { error: "method_not_allowed" }), true;
@@ -367,23 +301,9 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
       if (messageId !== null && (!Number.isInteger(messageId) || messageId <= 0)) {
         return json(res, 400, { error: "invalid_message_id" }), true;
       }
-      if (messageId !== null) {
-        if (!webappConfigured(config)) return json(res, 501, { error: "branch_requires_hermes_webapp" }), true;
-        const mut = await mutateSession(config, id, "branch", { through_message_id: messageId });
-        if (mut.ok && mut.result?.branched_session_id) {
-          return json(res, 201, { session_id: mut.result.branched_session_id, parent_session_id: id, mode: "hermes_branch" }), true;
-        }
-        if (String(mut.error || "").includes("runtime_coordination_required")) {
-          const copied = await importBranchPrefix(config, id, messageId);
-          if (copied.ok) return json(res, 201, { session_id: copied.sessionId, parent_session_id: id, mode: "imported_branch" }), true;
-          return json(res, 502, { error: "branch_failed", message: copied.error || "Hermes could not branch this chat." }), true;
-        }
-        return json(res, 502, { error: "branch_failed", message: mut.error || "Hermes could not branch this chat." }), true;
-      }
-      if (!webappConfigured(config)) return json(res, 501, { error: "branch_requires_hermes_webapp", message: "Branch needs the Hermes web app." }), true;
-      const copied = await importBranchPrefix(config, id, null);
-      if (!copied.ok) return json(res, 502, { error: "branch_failed", message: copied.error || "Hermes could not branch this chat." }), true;
-      return json(res, 201, { session_id: copied.sessionId, parent_session_id: id, mode: "imported_branch" }), true;
+      const forked = await forkBranch(config, id, messageId);
+      if (!forked.ok) return json(res, forked.status || 502, { error: "branch_failed", message: forked.error || "Hermes could not branch this chat." }), true;
+      return json(res, 201, { session_id: forked.sessionId, parent_session_id: id, title: forked.title, mode: "hermes_fork" }), true;
     }
 
     if (kind === "rewind") {

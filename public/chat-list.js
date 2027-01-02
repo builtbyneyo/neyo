@@ -2,47 +2,40 @@ import { closeSessionMenu, openConfirmDialog, openSessionMenu, showToast } from 
 import { downloadExport } from "./chat-actions.js";
 import { chatsAreExpanded, collapsedChatCount, updateChatsToggle } from "./sidebar.js";
 import { beginInlineRename } from "./chat-rename.js";
+import { createChatSearch } from "./chat-search.js";
 const MORE_SVG = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="12.5" cy="8" r="1.25"/></svg>';
 const PIN_SVG = '<svg class="session-pin-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2.5h5l-.8 4.2 2.3 2v1.3h-8v-1.3l2.3-2-.8-4.2z"/><path d="M8 10v3.8"/></svg>';
 export function createChatList(opts) {
   const { sessionsEl, fetchJson, onSelect, onDeletedActive, getActiveId } = opts;
-  const searchBackdrop = document.querySelector("#chat-search-backdrop");
-  const searchResultsEl = document.querySelector("#chat-search-results");
-  const searchClose = document.querySelector("#chat-search-close");
   const chatsMore = document.querySelector("#chats-more");
-  const searchInput = document.querySelector("#chat-search");
-  const searchClear = document.querySelector("#chat-search-clear");
-  const searchEmpty = document.querySelector("#chat-search-empty");
-  const filterTabs = [...document.querySelectorAll("#chats-filter .filter-tab")];
+
   const selectBtn = null;
   const emptyBtn = null;
   const bulkBar = document.querySelector("#bulk-bar");
   const bulkCount = document.querySelector("#bulk-count");
   const bulkDeleteBtn = document.querySelector("#bulk-delete-btn");
   const bulkCancelBtn = document.querySelector("#bulk-cancel-btn");
-  const sidebarSearchBtn = document.querySelector("#sidebar-search");
-  const topbarSearchBtn = document.querySelector("#topbar-search");
+
   let allSessions = [];
-  let searchResults = null;
-  let filter = "active";
+
   let selectMode = false;
   let selectedIds = new Set();
   let emptyCount = 0;
-  let searchTimer = 0;
+  const search = createChatSearch({
+    fetchJson,
+    onRender: () => render(),
+    onOpen: () => setSelectMode(false),
+  });
   function filtered() {
-    if (searchResults !== null) {
-      return searchResults.filter((s) => {
-        if (filter === "archived") return Boolean(s.archived) && !s.hidden;
-        if (filter === "hidden") return Boolean(s.hidden);
-        return !s.archived && !s.hidden;
-      });
-    }
-    const list = allSessions.filter((s) => {
-      if (filter === "archived") return Boolean(s.archived) && !s.hidden;
-      if (filter === "hidden") return Boolean(s.hidden);
+    const f = search.getFilter();
+    const sr = search.getResults();
+    const match = (s) => {
+      if (f === "archived") return Boolean(s.archived) && !s.hidden;
+      if (f === "hidden") return Boolean(s.hidden);
       return !s.archived && !s.hidden;
-    });
-    return list.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+    };
+    if (sr !== null) return sr.filter(match);
+    return allSessions.filter(match).sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
   }
   function updateBulkBar() {
     if (selectBtn) selectBtn.setAttribute("aria-pressed", selectMode ? "true" : "false");
@@ -58,7 +51,7 @@ export function createChatList(opts) {
   }
   async function refreshEmptyCount() {
     try {
-      const data = await fetchJson("/api/chat/sessions/empty/count");
+      const data = await fetchJson("/api/chat/sessions/empty/count" + (getActiveId() ? "?exclude=" + encodeURIComponent(getActiveId()) : ""));
       emptyCount = Number(data?.count || 0);
       if (emptyBtn) {
         emptyBtn.hidden = emptyCount <= 0;
@@ -76,6 +69,7 @@ export function createChatList(opts) {
         body: JSON.stringify(changes),
       });
       await load();
+      await search.refreshQuery();
       if (okMsg) showToast(okMsg);
       return true;
     } catch (err) {
@@ -90,7 +84,7 @@ export function createChatList(opts) {
     if (action === "archive") return mutateSession(id, { archived: !session.archived }, session.archived ? "Chat unarchived" : "Chat archived");
     if (action === "hide") return mutateSession(id, { hidden: !session.hidden }, session.hidden ? "Chat unhidden" : "Chat hidden");
     if (action === "rename") {
-      beginInlineRename(sessionsEl, session, trigger, mutateSession);
+      beginInlineRename(trigger?.closest("#chat-search-results, #sessions") || sessionsEl, session, trigger, mutateSession);
       return;
     }
     if (action === "branch") {
@@ -102,6 +96,7 @@ export function createChatList(opts) {
         });
         const nextId = res?.session_id || res?.session?.id || res?.id;
         await load();
+        if (search.isOpen()) search.close(false);
         if (nextId) onSelect(nextId);
         showToast("Chat branched");
       } catch (err) {
@@ -131,6 +126,7 @@ export function createChatList(opts) {
         await fetchJson("/api/chat/sessions/" + encodeURIComponent(id), { method: "DELETE" });
         if (getActiveId() === id) onDeletedActive();
         await load();
+        await search.refreshQuery();
         showToast("Chat deleted");
       } catch (err) {
         showToast("Could not delete chat: " + err.message);
@@ -140,14 +136,15 @@ export function createChatList(opts) {
   function render() {
     if (!sessionsEl) return;
     sessionsEl.replaceChildren();
-    if (searchResultsEl) searchResultsEl.replaceChildren();
+    if (search.resultsEl) search.resultsEl.replaceChildren();
     const list = filtered();
-    if (searchEmpty) {
-      const searching = searchResults !== null;
-      searchEmpty.hidden = !(searching && list.length === 0);
-      searchEmpty.textContent = "No chats found.";
+    const sr = search.getResults();
+    if (search.emptyEl) {
+      const searching = sr !== null;
+      search.emptyEl.hidden = !(searching && list.length === 0);
+      search.emptyEl.textContent = "No chats found.";
     }
-    const visible = (searchResults !== null || chatsAreExpanded()) ? list : list.slice(0, collapsedChatCount());
+    const visible = (search.isOpen() || sr !== null || chatsAreExpanded()) ? list : list.slice(0, collapsedChatCount());
     const activeId = getActiveId();
     for (const session of visible) {
       const row = document.createElement("div");
@@ -204,6 +201,7 @@ export function createChatList(opts) {
           render();
           return;
         }
+        if (search.isOpen()) search.close(false);
         onSelect(session.id);
       });
       const more = document.createElement("button");
@@ -218,10 +216,10 @@ export function createChatList(opts) {
         openSessionMenu({ session, trigger: more, onAction: handleMenuAction });
       });
       row.append(btn, more);
-      if (searchBackdrop && !searchBackdrop.hidden && searchResultsEl) searchResultsEl.appendChild(row);
+      if (search.isOpen() && search.resultsEl) search.resultsEl.appendChild(row);
       else sessionsEl.appendChild(row);
     }
-    updateChatsToggle(searchResults !== null ? 0 : list.length);
+    updateChatsToggle(search.isOpen() || sr !== null ? 0 : list.length);
   }
   function normalize(raw) {
     const arr = Array.isArray(raw?.sessions) ? raw.sessions : Array.isArray(raw?.data) ? raw.data : [];
@@ -260,68 +258,6 @@ export function createChatList(opts) {
       if (sessionsEl) delete sessionsEl.dataset.loading;
     }
   }
-  async function runSearch(q) {
-    const trimmed = q.trim();
-    if (searchClear) searchClear.hidden = !trimmed;
-    if (!trimmed) {
-      searchResults = null;
-      render();
-      return;
-    }
-    try {
-      const data = await fetchJson("/api/chat/search?q=" + encodeURIComponent(trimmed));
-      const rows = Array.isArray(data?.results) ? data.results : [];
-      searchResults = rows.map((r) => ({
-        id: String(r.session_id || r.id || ""),
-        label: String(r.title || "").trim() || "Untitled chat",
-        snippet: String(r.snippet || "").trim(),
-        pinned: Boolean(r.pinned),
-        archived: Boolean(r.archived),
-        hidden: Boolean(r.hidden),
-        unread: Boolean(r.unread),
-      })).filter((r) => r.id);
-      render();
-    } catch (err) {
-      showToast("Search failed: " + err.message);
-    }
-  }
-  function closeSearch() {
-    if (searchBackdrop) searchBackdrop.hidden = true;
-    if (searchInput) searchInput.value = "";
-    searchResults = null;
-    filter = "active";
-    filterTabs.forEach((t) => t.setAttribute("aria-selected", t.dataset.filter === "active" ? "true" : "false"));
-    render();
-  }
-  function openSearch() {
-    if (searchBackdrop) searchBackdrop.hidden = false;
-    render();
-    if (searchInput) searchInput.focus();
-  }
-  if (sidebarSearchBtn) sidebarSearchBtn.addEventListener("click", openSearch);
-  if (topbarSearchBtn) topbarSearchBtn.addEventListener("click", openSearch);
-  if (searchInput) {
-    searchInput.addEventListener("input", () => {
-      clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => runSearch(searchInput.value), 160);
-    });
-    searchInput.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        closeSearch();
-        sidebarSearchBtn?.focus();
-      }
-    });
-  }
-  if (searchClose) searchClose.addEventListener("click", () => closeSearch());
-  if (searchBackdrop) searchBackdrop.addEventListener("click", (e) => { if (e.target === searchBackdrop) closeSearch(); });
-  filterTabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-      filter = tab.dataset.filter || "active";
-      filterTabs.forEach((t) => t.setAttribute("aria-selected", t === tab ? "true" : "false"));
-      closeSessionMenu(false);
-      render();
-    });
-  });
   if (chatsMore) chatsMore.addEventListener("click", (e) => { e.stopPropagation(); openChatsMenu(); });
   if (bulkCancelBtn) bulkCancelBtn.addEventListener("click", () => setSelectMode(false));
   if (bulkDeleteBtn) {
@@ -361,7 +297,7 @@ export function createChatList(opts) {
       });
       if (!ok) return;
       try {
-        await fetchJson("/api/chat/sessions/empty", { method: "DELETE" });
+        await fetchJson("/api/chat/sessions/empty" + (getActiveId() ? "?exclude=" + encodeURIComponent(getActiveId()) : ""), { method: "DELETE" });
         await load();
         showToast("Deleted empty chats");
       } catch (err) {

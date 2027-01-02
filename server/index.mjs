@@ -7,7 +7,9 @@ import { listBots, localUser } from "./sidebar.mjs";
 import { handleApi } from "./routes.mjs";
 import { createTurnStore } from "./turns.mjs";
 import { createDefaults } from "./defaults.mjs";
+import { createAttachmentStore } from "./attachments.mjs";
 import { redactSecrets, secretList } from "./redact.mjs";
+import { guardResponse } from "./response-guard.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const defaults = { host: "127.0.0.1", port: 8795, hermesBaseUrl: "http://127.0.0.1:8642", hermesApiKey: "", hermesWebappUrl: "", hermesHome: "", hermesWebappToken: "" };
@@ -80,7 +82,7 @@ function send(res, status, type, body) {
     "Content-Length": Buffer.byteLength(body),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; font-src 'self'; script-src 'self'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self'; font-src 'self'; script-src 'self'; frame-ancestors 'none'",
   });
   res.end(body);
 }
@@ -167,7 +169,9 @@ export function createNeyoServer(options = {}) {
   config.dataDir = options.dataDir || path.join(rootDir, "data");
   const turns = createTurnStore();
   turns.defaults = createDefaults(options.dataDir || path.join(rootDir, "data"));
-  return createServer((req, res) => {
+  turns.attachments = createAttachmentStore(config.dataDir);
+  const server = createServer((req, res) => {
+    guardResponse(res, config);
     const url = new URL(req.url || "/", "http://localhost");
     let work;
     if (url.pathname === "/api/version") {
@@ -190,6 +194,12 @@ export function createNeyoServer(options = {}) {
       else res.end();
     });
   });
+  const baseClose = server.close.bind(server);
+  server.close = (cb) => {
+    server.closeAllConnections?.();
+    return baseClose(cb);
+  };
+  return server;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

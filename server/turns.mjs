@@ -111,6 +111,28 @@ async function lockModel(config, sessionId, model) {
   await hermesJson(config, "POST", "/api/sessions/" + encodeURIComponent(sessionId) + "/model", { model });
 }
 
+function buildHermesMessage(text, attachments) {
+  const items = Array.isArray(attachments) ? attachments : [];
+  if (!items.length) return text;
+  const blocks = [];
+  if (text) blocks.push(text);
+  const imageParts = [];
+  for (const att of items) {
+    if (att.kind === "image") {
+      imageParts.push({ type: "image_url", image_url: { url: "data:" + att.mime + ";base64," + att.bytes.toString("base64") } });
+    } else if (att.kind === "text") {
+      blocks.push("[Attached file: " + att.name + "]\n" + (att.textContent || "") + "\n[/Attached file]");
+    } else if (att.stagedPath) {
+      blocks.push("[Attached file: " + att.name + " (staged at " + att.stagedPath + ")]");
+    } else {
+      blocks.push("[Attached file: " + att.name + "]");
+    }
+  }
+  const combined = blocks.join("\n\n") || "Please inspect the attached file(s).";
+  if (!imageParts.length) return combined;
+  return [{ type: "text", text: combined }, ...imageParts];
+}
+
 async function runTurn(config, store, turn, input) {
   try {
     if (!turn.sessionId) {
@@ -125,6 +147,7 @@ async function runTurn(config, store, turn, input) {
       store.bySession.set(id, turn.id);
       push(turn, "neyo.session", { sessionId: id });
     }
+    if (input.attachmentIds?.length && store.attachments) store.attachments.bindToSession(input.attachmentIds, turn.sessionId, turn.id);
     if (turn.stopped) return finish(turn, "cancelled");
     if (!input.model && input.newSession) {
       const fallback = store.defaults?.read() || await hermesDefaultModel(config);
@@ -139,7 +162,7 @@ async function runTurn(config, store, turn, input) {
       }
       const result = await streamWebappTurn(config, {
         sessionId: turn.sessionId,
-        message: turn.message,
+        message: typeof buildHermesMessage(turn.message, input.attachments) === "string" ? buildHermesMessage(turn.message, input.attachments) : (turn.message || "Please inspect the attached file(s)."),
         tone: DEFAULT_TONE,
         model: input.model,
         reasoningEffort: input.reasoningEffort,
@@ -155,7 +178,7 @@ async function runTurn(config, store, turn, input) {
       if (result.reasoning) push(turn, "reasoning.delta", { text: result.reasoning });
       return finish(turn, "completed");
     }
-    const body = { message: turn.message, system_message: DEFAULT_TONE };
+    const body = { message: buildHermesMessage(turn.message, input.attachments), system_message: DEFAULT_TONE };
     if (input.model) body.model = input.model;
     if (input.reasoningEffort) body.model_options = { reasoning: input.reasoningEffort === "none" ? { enabled: false } : { enabled: true, effort: input.reasoningEffort } };
     const response = await fetch(config.hermesBaseUrl + "/api/sessions/" + encodeURIComponent(turn.sessionId) + "/chat/stream", {

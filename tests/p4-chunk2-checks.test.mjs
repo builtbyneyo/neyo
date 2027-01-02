@@ -144,7 +144,7 @@ async function boot(t, extra = {}) {
   writeFileSync(path.join(home, "webapp", "session-token"), "dash-token");
   const app = createNeyoServer({ hermesBaseUrl: "http://127.0.0.1:" + mockPort, hermesApiKey: extra.key || "test-key", ...(extra.noWebapp ? {} : { hermesWebappUrl: "http://127.0.0.1:" + mockPort, hermesHome: home }), dataDir, ...extra });
   const port = await listen(app);
-  t.after(() => { app.close(); mock.server.close(); rmSync(dataDir, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); });
+  t.after(() => { app.closeAllConnections?.(); app.close(); mock.server.closeAllConnections?.(); mock.server.close(); rmSync(dataDir, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); });
   const base = "http://127.0.0.1:" + port;
   const call = async (urlPath, opts) => {
     const response = await fetch(base + urlPath, opts);

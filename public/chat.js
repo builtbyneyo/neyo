@@ -1,5 +1,6 @@
 import { renderMarkdown } from "./markdown.js";
 import { attachMessageActions } from "./chat-actions.js";
+import { extractMessageAttachments, renderSentAttachments } from "./attachments.js";
 
 const messagesEl = document.querySelector("#messages");
 const titleEl = document.querySelector("#chat-title");
@@ -30,16 +31,21 @@ export function clearMessages() {
 export function renderMessage(role, content, extra = {}) {
   if (!messagesEl) return;
   const text = textOf(content);
-  if (!text.trim()) return;
+  const atts = Array.isArray(extra.attachments) ? extra.attachments : [];
+  if (!text.trim() && !atts.length) return;
   const article = document.createElement("article");
   article.className = "message";
   article.dataset.role = role;
   if (extra.messageId) article.dataset.messageId = String(extra.messageId);
   if (role === "user") {
-    const body = document.createElement("div");
-    body.className = "message-bubble";
-    body.textContent = text;
-    article.appendChild(body);
+    const attWrap = renderSentAttachments(atts, extra.sessionId || "");
+    if (attWrap) article.appendChild(attWrap);
+    if (text.trim()) {
+      const body = document.createElement("div");
+      body.className = "message-bubble";
+      body.textContent = text;
+      article.appendChild(body);
+    }
   } else {
     const body = document.createElement("div");
     body.className = "message-body";
@@ -61,6 +67,7 @@ export function renderMessage(role, content, extra = {}) {
 
 // Renders stored Hermes rows. Tool results sit between assistant rows and are shown on the reply that follows them.
 export function renderHistory(rows, helpers) {
+  const attCursor = { used: new Set() };
   let steps = [];
   let lastAssistant = null;
   let lastUserIdx = -1;
@@ -78,10 +85,13 @@ export function renderHistory(rows, helpers) {
       if (steps.length && lastAssistant) helpers.tools?.(lastAssistant, steps);
       steps = [];
       lastAssistant = null;
-      renderMessage("user", msg.content, {
+      const parsed = extractMessageAttachments(textOf(msg.content), helpers.attachments || [], attCursor);
+      renderMessage("user", parsed.text, {
         messageId: msg.id || null,
         isLastUser: idx === lastUserIdx,
         handlers: helpers.handlers,
+        attachments: parsed.attachments,
+        sessionId: helpers.sessionId || "",
       });
       return;
     }

@@ -5,6 +5,7 @@ import { clearMessages, initChat, renderHistory, scrollMessagesToEnd, setChatTit
 import { initModelPicker } from "./model-picker.js";
 import { initSettings } from "./settings.js";
 import { initVoice } from "./voice.js";
+import { initAttachments } from "./attachments.js";
 import { addStoredTools, addThought } from "./live.js";
 import { createReplyTracker, readDraft, writeDraft } from "./conversation.js";
 import { createTurnFlow } from "./turn-flow.js";
@@ -32,6 +33,11 @@ const modelPicker = initModelPicker({ pill: modelPill, label: activeModelEl, sho
 initSettings({ modelPicker });
 initVoice();
 const shell = initShell({ onSubmit: () => flow.handleSubmit() });
+const attachments = initAttachments({
+  getSessionId: () => currentSessionId,
+  onChange: () => shell.syncComposer(),
+  onError: (msg) => showError(msg),
+});
 
 let currentSessionId = null;
 let hermesState = { supported: true, reachable: true };
@@ -53,7 +59,7 @@ const ctx = {
   get viewToken() { return viewToken; }, set viewToken(v) { viewToken = v; },
   get activeTurn() { return activeTurn; }, set activeTurn(v) { activeTurn = v; },
   get hermesState() { return hermesState; },
-  bannerEl, chatEl, inputEl, messagesEl, modelPicker, replies, shell,
+  attachments, bannerEl, chatEl, inputEl, messagesEl, modelPicker, replies, shell,
   newChatModel: () => newChatModel,
   draftKey, showError, showRecovery, setStreaming, loadHistory, refreshUsage,
   loadSessions: () => chatList.load(),
@@ -246,14 +252,18 @@ function restoreDraft() {
   shell?.growInput?.();
 }
 async function loadHistory(id) {
-  const payload = await fetchJson("/hermes/api/sessions/" + encodeURIComponent(id) + "/messages?order=oldest");
+  const [payload, attData] = await Promise.all([
+    fetchJson("/hermes/api/sessions/" + encodeURIComponent(id) + "/messages?order=oldest"),
+    fetchJson("/api/chat/sessions/" + encodeURIComponent(id) + "/attachments").catch(() => ({ attachments: [] })),
+  ]);
   clearMessages();
-  renderHistory(payload?.data || [], historyHelpers);
+  renderHistory(payload?.data || [], { ...historyHelpers, sessionId: id, attachments: attData?.attachments || [] });
   scrollMessagesToEnd();
 }
 async function selectSession(id) {
   if (inputEl) saveDraft();
   currentSessionId = id;
+  attachments.reset();
   const token = ++viewToken;
   activeTurn = null;
   setStreaming(false);
@@ -284,6 +294,7 @@ async function selectSession(id) {
 function startNewChat() {
   if (inputEl) saveDraft();
   currentSessionId = null;
+  attachments.reset();
   viewToken++;
   activeTurn = null;
   showError("");

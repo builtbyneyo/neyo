@@ -1,8 +1,10 @@
 import { EFFORTS, MODEL_ID, SESSION_ID, TURN_ID, hermesJson, hermesStatus } from "./hermes.mjs";
 import { hermesDefaultModel, knownModels, setDefaultModel } from "./defaults.mjs";
 import { handleChatRoutes } from "./chat-routes.mjs";
+import { handleAttachRoutes } from "./attach-routes.mjs";
+import { MAX_ATTACHMENTS_PER_MESSAGE, validAttachmentId, validScope } from "./attachments.mjs";
 import { sessionTurn, startTurn, stopTurn, streamTurn, sweepTurns, turnSummary } from "./turns.mjs";
-import { webappConfigured, webappJson } from "./webapp.mjs";
+import { resolveUnknownExecutions, webappConfigured, webappJson } from "./webapp.mjs";
 
 const MAX_MESSAGE_CHARS = 100000;
 
@@ -35,10 +37,17 @@ function onlyKeys(value, allowed) {
 }
 
 function validateChat(body) {
-  if (!onlyKeys(body, ["turnId", "sessionId", "message", "model", "reasoningEffort"])) return "unknown_field";
+  if (!onlyKeys(body, ["turnId", "sessionId", "message", "model", "reasoningEffort", "attachmentIds", "draftScope"])) return "unknown_field";
   if (typeof body.turnId !== "string" || !TURN_ID.test(body.turnId)) return "invalid_turn_id";
   if (body.sessionId !== undefined && body.sessionId !== null && (typeof body.sessionId !== "string" || !SESSION_ID.test(body.sessionId))) return "invalid_session_id";
-  if (typeof body.message !== "string" || !body.message.trim() || body.message.length > MAX_MESSAGE_CHARS) return "invalid_message";
+  const hasAtts = Array.isArray(body.attachmentIds) && body.attachmentIds.length > 0;
+  if (body.attachmentIds !== undefined && body.attachmentIds !== null) {
+    if (!Array.isArray(body.attachmentIds)) return "invalid_attachment";
+    if (body.attachmentIds.length > MAX_ATTACHMENTS_PER_MESSAGE) return "too_many_attachments";
+    if (!body.attachmentIds.every((id) => validAttachmentId(id))) return "invalid_attachment";
+  }
+  if (body.draftScope !== undefined && body.draftScope !== null && body.draftScope !== "" && !validScope(body.draftScope)) return "invalid_scope";
+  if (typeof body.message !== "string" || body.message.length > MAX_MESSAGE_CHARS || (!body.message.trim() && !hasAtts)) return "invalid_message";
   if (body.model !== undefined && body.model !== null && body.model !== "" && (typeof body.model !== "string" || !MODEL_ID.test(body.model))) return "invalid_model";
   if (body.reasoningEffort !== undefined && body.reasoningEffort !== null && !EFFORTS.includes(body.reasoningEffort)) return "invalid_reasoning_effort";
   return "";
@@ -75,7 +84,10 @@ export async function handleApi(req, res, config, store, url) {
     const status = await hermesStatus(config);
     if (!status.reachable || !status.authorized) return json(res, 502, { error: status.authorized === false && status.reachable ? "hermes_unauthorized" : "hermes_unavailable", message: status.message }), true;
     if (!status.supported) return json(res, 409, { error: "unsupported_hermes_version", message: status.message }), true;
-    const input = { ...body.value, message: body.value.message.trim(), sessionId: body.value.sessionId || null, model: body.value.model || "" };
+    const attIds = Array.isArray(body.value.attachmentIds) ? body.value.attachmentIds : [];
+    const resolved = store.attachments ? store.attachments.resolveForTurn(attIds, { sessionId: body.value.sessionId || null, draftScope: body.value.draftScope || "" }) : { ok: true, items: [] };
+    if (!resolved.ok) return json(res, resolved.status, { error: resolved.error, message: resolved.message }), true;
+    const input = { ...body.value, message: body.value.message.trim(), sessionId: body.value.sessionId || null, model: body.value.model || "", attachmentIds: attIds, attachments: resolved.items };
     const result = await startTurn(config, store, input);
     if (!result.turn) return json(res, result.status, result.body), true;
     const after = 0;
@@ -159,10 +171,18 @@ export async function handleApi(req, res, config, store, url) {
     if (turn && !turn.done) return json(res, 409, { error: "turn_running" }), true;
     if (turn) store.turns.delete(id);
     store.bySession.delete(sessionId);
-    json(res, 200, { discarded: Boolean(turn) });
+    const recovered = await resolveUnknownExecutions(config, sessionId);
+    json(res, 200, { discarded: Boolean(turn) || recovered.resolved > 0, resolvedUnknown: recovered.resolved });
     return true;
   }
-  if (await handleChatRoutes(req, res, config, url, { json, onlyKeys, query, readJson })) return true;
+  if (await handleAttachRoutes(req, res, config, store, url, { json, query })) return true;
+  if (await handleChatRoutes(req, res, config, url, { json, onlyKeys, query, readJson, store })) {
+    if (req.method === "DELETE" && res.statusCode < 300 && store.attachments) {
+      const m = p.match(/^\/api\/chat\/sessions\/([^/]+)$/);
+      if (m) store.attachments.deleteForSession(decodeURIComponent(m[1]));
+    }
+    return true;
+  }
   json(res, 404, { error: "not_found" });
   return true;
 }

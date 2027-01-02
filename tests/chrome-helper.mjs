@@ -72,6 +72,7 @@ function hookSignals() {
 }
 
 export async function closeChrome(chrome, exited) {
+  if (chrome?.chrome) { exited = exited || chrome.exited; chrome = chrome.chrome; }
   if (!chrome) return;
   killTree(chrome);
   if (process.platform !== "win32" && chrome.pid) {

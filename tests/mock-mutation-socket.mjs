@@ -12,8 +12,10 @@ function encodeText(text) {
 }
 function decodeFrames(buffer) {
   const messages = [];
+  let closed = false;
   let offset = 0;
   while (offset + 2 <= buffer.length) {
+    const opcode = buffer[offset] & 0x0f;
     const second = buffer[offset + 1];
     const masked = (second & 0x80) !== 0;
     let len = second & 0x7f;
@@ -30,14 +32,19 @@ function decodeFrames(buffer) {
       const mask = buffer.subarray(pos, pos + 4);
       payload = Buffer.from(payload.map((b, i) => b ^ mask[i % 4]));
     }
-    messages.push(payload.toString("utf8"));
+    if (opcode === 8) { closed = true; offset = pos + maskLen + len; break; }
+    if (opcode === 1) messages.push(payload.toString("utf8"));
     offset = pos + maskLen + len;
   }
-  return { messages, rest: buffer.subarray(offset) };
+  return { messages, rest: buffer.subarray(offset), closed };
 }
 
 export function attachMutationSocket(server, sessions, messages, hooks = {}) {
+  const sockets = new Set();
+  server.on("close", () => { for (const sock of sockets) sock.destroy(); sockets.clear(); });
   server.on("upgrade", (req, socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
     const key = req.headers["sec-websocket-key"];
     socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept(key) + "\r\n\r\n");
     let buf = Buffer.alloc(0);
@@ -46,12 +53,17 @@ export function attachMutationSocket(server, sessions, messages, hooks = {}) {
       buf = Buffer.concat([buf, chunk]);
       const decoded = decodeFrames(buf);
       buf = decoded.rest;
+      if (decoded.closed) { try { socket.end(Buffer.from([0x88, 0x00])); } catch {} return; }
       for (const raw of decoded.messages) {
         let msg;
         try { msg = JSON.parse(raw); } catch { continue; }
         const sid = msg.params?.session_id;
         if (msg.method === "session.resume") {
-          send({ id: msg.id, result: { session_id: sid, revision: 1, execution_generation: 1 } });
+          const extra = hooks.onResume ? hooks.onResume(sid) : {};
+          send({ id: msg.id, result: { session_id: sid, revision: 1, execution_generation: 1, ...extra } });
+        } else if (msg.method === "prompt.resolve_unknown") {
+          if (hooks.onResolveUnknown) hooks.onResolveUnknown(msg.params);
+          send({ id: msg.id, result: { ok: true } });
         } else if (msg.method === "session.save") {
           if (hooks.onSave) hooks.onSave(sid);
           send({ id: msg.id, result: { saved: true, path: "sessions/saved/" + sid + ".json" } });

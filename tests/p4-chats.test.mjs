@@ -153,7 +153,7 @@ test("P4-R17..22 P4-R37..38 P4-C003..008 P4-E03..04 P4-RC04 chunk 2 server route
   });
   const port = await listen(server);
   const base = "http://127.0.0.1:" + port;
-  t.after(() => { server.close(); mock.api.close(); mock.webapp.close(); rmSync(dataDir, { recursive: true, force: true }); });
+  t.after(() => { server.closeAllConnections?.(); server.close(); mock.api.closeAllConnections?.(); mock.api.close(); mock.webapp.closeAllConnections?.(); mock.webapp.close(); rmSync(dataDir, { recursive: true, force: true }); });
 
   // Search titles & message text + empty results (P4-R17, P4-C006, P4-E03)
   const sHit = await fetch(base + "/api/chat/search?q=quantum").then((r) => r.json());

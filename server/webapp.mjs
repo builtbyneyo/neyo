@@ -172,3 +172,21 @@ export async function streamWebappTurn(config, { sessionId, message, tone, model
     ws.addEventListener("close", () => finish({ ok: false, error: "Hermes restarted or disconnected during the reply." }), { once: true });
   });
 }
+
+export async function resolveUnknownExecutions(config, sessionId) {
+  if (!webappConfigured(config) || !sessionId) return { ok: false, resolved: 0 };
+  const resumed = await webappRpc(config, "session.resume", { session_id: sessionId });
+  if (!resumed.ok) return { ok: false, resolved: 0, error: resumed.error || "resume_failed" };
+  const pending = Array.isArray(resumed.result?.pending) ? resumed.result.pending : [];
+  let resolved = 0;
+  for (const row of pending) {
+    if (row?.status !== "unknown" || !row.admission_id) continue;
+    const r = await webappRpc(config, "prompt.resolve_unknown", {
+      session_id: sessionId,
+      admission_id: row.admission_id,
+      execution_generation: Number(row.execution_generation) || Number(resumed.result?.execution_generation) || 0,
+    });
+    if (r.ok) resolved++;
+  }
+  return { ok: true, resolved };
+}

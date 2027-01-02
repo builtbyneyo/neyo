@@ -31,7 +31,7 @@ export function initShell(options = {}) {
   if (backdrop) backdrop.addEventListener("click", closeDrawer);
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || !isMobile()) return;
-    const topLayer = [...document.querySelectorAll("#settings-layer, #account-menu, #model-picker")].some((node) => !node.hidden);
+    const topLayer = [...document.querySelectorAll("#settings-layer, #account-menu, #model-picker, #attach-menu, #attach-lightbox")].some((node) => !node.hidden);
     if (topLayer) return;
     closeDrawer();
   });
@@ -43,7 +43,7 @@ export function initShell(options = {}) {
   });
   function syncComposer() {
     if (!input || !composer) return;
-    const typed = input.value.trim().length > 0;
+    const typed = input.value.trim().length > 0 || composer.dataset.attachments === "true";
     composer.dataset.state = typed ? "typed" : document.activeElement === input ? "focused" : "idle";
     if (voiceBtn) voiceBtn.hidden = typed;
     if (sendBtn) sendBtn.hidden = !typed;

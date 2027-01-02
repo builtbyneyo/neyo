@@ -130,10 +130,10 @@ async function openCdp(t, options = {}) {
     return r.result?.value;
   };
   t.after(async () => {
-    try { ws.close(); } catch {}
+    try { ws.closeAllConnections?.(); ws.close(); } catch {}
     await closeChrome(launched);
-    app.close();
-    mock.server.close();
+    app.closeAllConnections?.(); app.close();
+    mock.server.closeAllConnections?.(); mock.server.close();
     rmSync(dataDir, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
   });
