@@ -114,12 +114,12 @@ async function startMock(t) {
     j(200, {});
   });
   await listen(hermes);
-  t.after(() => hermes.close());
+  t.after(() => { hermes.closeAllConnections?.(); hermes.close(); });
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "neyo-ui5a-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const neyo = createNeyoServer({ hermesBaseUrl: "http://127.0.0.1:" + hermes.address().port, hermesApiKey: "test-secret-key", dataDir });
   await listen(neyo);
-  t.after(() => neyo.close());
+  t.after(() => { neyo.closeAllConnections?.(); neyo.close(); });
   return { state, baseUrl: "http://127.0.0.1:" + neyo.address().port };
 }
 
@@ -127,7 +127,7 @@ test("Chunk 5a UI: approvals, clarify, reload, stop, error recovery, browsing, s
   const { state, baseUrl } = await startMock(t);
   const c = await openCdpPage(baseUrl, 1280, 800, t, "window._errs=[];window.addEventListener(\"error\",e=>_errs.push(e.message));window.addEventListener(\"unhandledrejection\",e=>_errs.push(String(e.reason)));");
   const run = (expr) => c.evalJs(expr);
-  const click = (sel) => run("document.querySelector(" + JSON.stringify(sel) + ").click(), true");
+  const click = async (sel) => { await wait("Boolean(document.querySelector(" + JSON.stringify(sel) + "))"); return run("document.querySelector(" + JSON.stringify(sel) + ").click(), true"); };
   const wait = (expr) => until(() => run(expr), expr);
   const sendMsg = async (text) => {
     await run("(() => { const i=document.querySelector('#input'); i.value=" + JSON.stringify(text) + "; i.dispatchEvent(new Event('input',{bubbles:true})); return true; })()");

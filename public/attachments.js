@@ -1,3 +1,4 @@
+import { registerOverlay } from "./overlay-stack.js";
 import { hideMotion, showMotion } from "./motion.js";
 import { clientId, keepAttachmentsActive, positionAttachmentMenu } from "./attach-client.js";
 import { ICON_AUDIO, ICON_FILE, attachmentUrl, closeLightbox, clipLightboxImage, extractMessageAttachments, formatBytes, renderSentAttachments, trapLightboxTab } from "./attach-render.js";
@@ -323,6 +324,8 @@ export function initAttachments(options = {}) {
     closeMenu(true);
   });
 
+  if (menu) registerOverlay("attach-menu", menu, () => closeMenu(true));
+  if (lightbox) registerOverlay("lightbox", lightbox, () => closeLightbox());
   document.addEventListener("keydown", (e) => {
     if (lightbox && !lightbox.hidden) {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeLightbox(); return; }

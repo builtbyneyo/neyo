@@ -1,3 +1,4 @@
+import "./overlay-stack.js";
 import { initTheme } from "./theme.js";
 import { initShell } from "./shell.js";
 import { initSidebar, loadSidebar } from "./sidebar.js";
@@ -6,7 +7,8 @@ import { initModelPicker } from "./model-picker.js";
 import { initSettings } from "./settings.js";
 import { initVoice } from "./voice.js";
 import { initSpeech } from "./speech.js";
-import { renderControlCard, renderSubagents } from "./agent-cards.js";
+import { renderControlCard } from "./agent-cards.js";
+import { followRunningSubagents, placeHistorySubagents, rememberAgentCards, restoreAgentCards } from "./agent-card-keep.js";
 import { initAttachments } from "./attachments.js";
 import { addStoredTools, addThought } from "./live.js";
 import { createReplyTracker, readDraft, writeDraft } from "./conversation.js";
@@ -277,6 +279,8 @@ async function loadHistory(id) {
     fetchJson("/api/chat/sessions/" + encodeURIComponent(id) + "/controls").catch(() => ({ controls: [], subagents: [] })),
   ]);
   if (historyToken !== viewToken || id !== currentSessionId) return;
+  if (messagesEl.querySelector('.live-reply')) return;
+  rememberAgentCards(id, messagesEl);
   clearMessages();
   renderHistory(payload?.data || [], { ...historyHelpers, sessionId: id, attachments: attData?.attachments || [] });
   const controls = Array.isArray(ctrlData?.controls) ? ctrlData.controls : [];
@@ -293,7 +297,7 @@ async function loadHistory(id) {
     if (subagents.length) {
       let tools = host.querySelector(".tool-steps");
       if (!tools) { tools = document.createElement("div"); tools.className = "tool-steps"; host.insertBefore(tools, host.querySelector(".message-body")); }
-      renderSubagents(tools, subagents);
+      placeHistorySubagents(messagesEl, subagents);
     }
     if (controls.length) {
       let cards = host.querySelector(".agent-cards");
@@ -301,6 +305,8 @@ async function loadHistory(id) {
       for (const ctrl of controls) renderControlCard(cards, ctrl);
     }
   }
+  restoreAgentCards(id, messagesEl);
+  followRunningSubagents(id, messagesEl, subagents, () => id === currentSessionId && historyToken === viewToken);
   scrollMessagesToEnd();
 }
 async function selectSession(id) {

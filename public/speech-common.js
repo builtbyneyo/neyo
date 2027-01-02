@@ -140,7 +140,7 @@ export function stripMarkdownForSpeech(raw) {
   s = s.replace(/^\s*[-*_]{3,}\s*$/gm, " ");
   s = s.replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, "");
   s = s.replace(/(\*\*|__|~~)(.*?)\1/g, "$2");
-  s = s.replace(/(\*|_)(.*?)\1/g, "$2");
+  s = s.replace(/(^|[^\w*])([*_])(?=\S)(.+?)(?<=\S)\2(?![\w*])/g, "$1$3");
   return s.replace(/\s+/g, " ").trim();
 }
 

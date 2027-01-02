@@ -1,4 +1,5 @@
 import { showMotion, hideMotion, isMotionOpen } from "./motion.js";
+import { registerOverlay } from "./overlay-stack.js";
 const botsSection = document.querySelector("#bots-section");
 const botsEl = document.querySelector("#bots");
 const botsToggle = document.querySelector("#bots-toggle");
@@ -120,7 +121,8 @@ export function initSidebar(onChatsToggle) {
     if (accountMenu.contains(target) || accountBtn?.contains(target) || accountGrid?.contains(target)) return;
     setMenu(false);
   });
+  if (accountMenu) registerOverlay("account-menu", accountMenu, () => setMenu(false));
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") setMenu(false);
+    if (event.key === "Escape" && !event.defaultPrevented) setMenu(false);
   });
 }

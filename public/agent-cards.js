@@ -14,16 +14,18 @@ export function formatToolLabel(kind, name, preview) {
   const detail = preview ? String(preview).replace(/\s+/g, " ").trim().slice(0, 120) : "";
   if (isBrowserTool(name)) {
     if (kind === "tool.started") return detail ? "Using browser: " + detail : "Using browser";
-    if (kind === "tool.failed") return "Browser failed";
+    if (kind === "tool.failed") return detail ? "Browser failed: " + detail : "Browser failed";
     return "Used browser";
   }
   if (isSubagentTool(name)) {
-    return "Subagent: " + (detail || "delegated task");
+    return "Subagent: " + (detail || "delegated task") + " · " + (kind === "tool.failed" ? "Failed" : kind === "tool.started" ? "Running" : "Done");
   }
   if (kind === "tool.started") return "Using " + name + (detail ? ": " + detail : "");
   if (kind === "tool.failed") return name + " failed";
   return "Used " + name;
 }
+
+const STATE_LABEL = { running: "Running", done: "Done", failed: "Failed", stopped: "Stopped" };
 
 export function renderSubagents(toolsEl, subagents) {
   if (!toolsEl || !Array.isArray(subagents)) return;
@@ -33,20 +35,33 @@ export function renderSubagents(toolsEl, subagents) {
     let row = toolsEl.querySelector('.tool-step[data-subagent-id="' + CSS.escape(id) + '"]');
     if (!row) {
       row = document.createElement("div");
-      row.className = "tool-step";
+      row.className = "tool-step subagent-row";
       row.dataset.subagentId = id;
       toolsEl.appendChild(row);
     }
-    row.dataset.state = sub.status || "running";
-    row.textContent = "Subagent: " + String(sub.goal || "delegated task");
+    const state = STATE_LABEL[sub.status] ? sub.status : "running";
+    row.dataset.state = state;
+    row.replaceChildren();
+    row.append("Subagent: " + String(sub.goal || "delegated task") + " · ");
+    const label = document.createElement("span");
+    label.className = "subagent-state";
+    label.textContent = STATE_LABEL[state];
+    row.appendChild(label);
     if (sub.result) {
       const detail = document.createElement("span");
-      detail.className = "tool-result";
+      detail.className = "subagent-progress";
       detail.textContent = " " + String(sub.result);
       row.appendChild(detail);
     }
   }
+  if (toolsEl.querySelector("[data-subagent-id]")) {
+    for (const row of toolsEl.querySelectorAll(".tool-step")) {
+      if (row.dataset.subagentId) continue;
+      if (row.dataset.tool === "delegate_task" || row.dataset.subagentTool === "true") row.hidden = true;
+    }
+  }
 }
+
 
 function announceOnce(text) {
   let live = document.querySelector("#agent-sr-status");
@@ -102,20 +117,36 @@ export function renderControlCard(container, control, { onResolved } = {}) {
   const errEl = document.createElement("p");
   errEl.className = "agent-card-error";
   errEl.hidden = true;
+  errEl.setAttribute("role", "alert");
   card.append(body, errEl);
 
   const showErr = (msg) => { errEl.textContent = msg || ""; errEl.hidden = !msg; };
-  const settle = (label) => {
-    if (card.dataset.state === "settled") return;
+  let focusWasInside = false;
+  let pressed = null;
+  const settle = (label, own = false) => {
+    if (card.dataset.state === "settled") {
+      const st = card.querySelector(".agent-card-status");
+      if (own && st && st.textContent === "This request is no longer pending" && label && label !== st.textContent) st.textContent = label;
+      return;
+    }
     card.dataset.state = "settled";
     showErr("");
     const st = document.createElement("p");
     st.className = "agent-card-status";
     st.textContent = label;
+    st.tabIndex = -1;
     body.replaceChildren(st);
+    if (focusWasInside) st.focus();
     onResolved?.(control.promptId, label);
   };
   card._settle = settle;
+  const noteFocus = (el) => {
+    pressed = el || null;
+    focusWasInside = card.contains(document.activeElement);
+  };
+  const restorePressed = () => {
+    if (focusWasInside && pressed && pressed.isConnected) pressed.focus();
+  };
 
   const setBusy = (busy) => {
     for (const el of body.querySelectorAll("button, input")) el.disabled = busy;
@@ -124,7 +155,8 @@ export function renderControlCard(container, control, { onResolved } = {}) {
   if (isApproval) {
     const actions = document.createElement("div");
     actions.className = "agent-card-actions";
-    const sendChoice = async (choice) => {
+    const sendChoice = async (choice, el) => {
+      noteFocus(el);
       setBusy(true);
       showErr("");
       try {
@@ -132,12 +164,14 @@ export function renderControlCard(container, control, { onResolved } = {}) {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ choice }),
         });
         const data = await res.json().catch(() => ({}));
-        if (res.ok) return settle(data.label || "Approved");
+        if (res.ok) return settle(data.label || "Approved", true);
         if (res.status === 409) return settle("This request is no longer pending");
         setBusy(false);
+        restorePressed();
         showErr(data.message || "Could not send approval. Try again.");
       } catch {
         setBusy(false);
+        restorePressed();
         showErr("Could not reach Neyo. Try again.");
       }
     };
@@ -146,13 +180,13 @@ export function renderControlCard(container, control, { onResolved } = {}) {
     deny.className = "agent-btn agent-btn-deny";
     deny.dataset.choice = "deny";
     deny.textContent = "Deny";
-    deny.addEventListener("click", () => sendChoice("deny"));
+    deny.addEventListener("click", () => sendChoice("deny", deny));
     const once = document.createElement("button");
     once.type = "button";
     once.className = "agent-btn agent-btn-once";
     once.dataset.choice = "once";
     once.textContent = "Approve once";
-    once.addEventListener("click", () => sendChoice("once"));
+    once.addEventListener("click", () => sendChoice("once", once));
     actions.append(deny, once);
     if (Array.isArray(control.choices) && control.choices.includes("session")) {
       const ses = document.createElement("button");
@@ -160,12 +194,13 @@ export function renderControlCard(container, control, { onResolved } = {}) {
       ses.className = "agent-btn agent-btn-session";
       ses.dataset.choice = "session";
       ses.textContent = "Approve for session";
-      ses.addEventListener("click", () => sendChoice("session"));
+      ses.addEventListener("click", () => sendChoice("session", ses));
       actions.appendChild(ses);
     }
     body.appendChild(actions);
   } else {
-    const sendAnswer = async (payload) => {
+    const sendAnswer = async (payload, el) => {
+      noteFocus(el);
       setBusy(true);
       showErr("");
       try {
@@ -173,12 +208,14 @@ export function renderControlCard(container, control, { onResolved } = {}) {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
         });
         const data = await res.json().catch(() => ({}));
-        if (res.ok) return settle(data.label || "Answered");
+        if (res.ok) return settle(data.label || "Answered", true);
         if (res.status === 409) return settle("This request is no longer pending");
         setBusy(false);
+        restorePressed();
         showErr(data.message || "Could not send response. Try again.");
       } catch {
         setBusy(false);
+        restorePressed();
         showErr("Could not reach Neyo. Try again.");
       }
     };
@@ -187,10 +224,10 @@ export function renderControlCard(container, control, { onResolved } = {}) {
       actions.className = "agent-card-actions";
       const dec = document.createElement("button");
       dec.type = "button"; dec.className = "agent-btn agent-btn-deny"; dec.textContent = "Decline";
-      dec.addEventListener("click", () => sendAnswer({ confirmed: false }));
+      dec.addEventListener("click", () => sendAnswer({ confirmed: false }, dec));
       const ok = document.createElement("button");
       ok.type = "button"; ok.className = "agent-btn agent-btn-once"; ok.textContent = "Confirm";
-      ok.addEventListener("click", () => sendAnswer({ confirmed: true }));
+      ok.addEventListener("click", () => sendAnswer({ confirmed: true }, ok));
       actions.append(dec, ok);
       body.appendChild(actions);
     } else {
@@ -208,7 +245,7 @@ export function renderControlCard(container, control, { onResolved } = {}) {
           e.preventDefault();
           const val = inp.value.trim();
           if (!val) { showErr("Please enter an answer."); return; }
-          sendAnswer({ answer: val });
+          sendAnswer({ answer: val }, btn);
         });
         row.append(inp, btn);
         return { row, inp };
@@ -219,8 +256,28 @@ export function renderControlCard(container, control, { onResolved } = {}) {
         for (const ch of control.choices) {
           const b = document.createElement("button");
           b.type = "button"; b.className = "agent-choice-btn"; b.textContent = ch;
-          b.addEventListener("click", () => sendAnswer({ answer: ch }));
+          if (control.multiSelect) {
+            b.setAttribute("aria-pressed", "false");
+            b.addEventListener("click", () => {
+              const on = b.getAttribute("aria-pressed") !== "true";
+              b.setAttribute("aria-pressed", on ? "true" : "false");
+            });
+          } else {
+            b.addEventListener("click", () => sendAnswer({ answer: ch }, b));
+          }
           list.appendChild(b);
+        }
+        if (control.multiSelect) {
+          const send = document.createElement("button");
+          send.type = "button";
+          send.className = "agent-btn agent-btn-once";
+          send.textContent = "Send";
+          send.addEventListener("click", () => {
+            const picked = [...list.querySelectorAll('.agent-choice-btn[aria-pressed="true"]')].map((b) => b.textContent);
+            if (!picked.length) { showErr("Please choose an answer."); return; }
+            sendAnswer({ answer: JSON.stringify(picked) }, send);
+          });
+          list.appendChild(send);
         }
         const other = document.createElement("button");
         other.type = "button"; other.className = "agent-choice-btn"; other.textContent = "Other...";
@@ -253,3 +310,4 @@ export function settleAllPendingCards(container, label) {
     card._settle?.(label);
   }
 }
+

@@ -1,3 +1,4 @@
+import { registerOverlay } from "./overlay-stack.js";
 import { closeSessionMenu, showToast } from "./chat-menu.js";
 
 export function createChatSearch(opts) {
@@ -105,6 +106,7 @@ export function createChatSearch(opts) {
       if (e.target === backdrop) close(true);
     });
   }
+  if (backdrop) registerOverlay("search", backdrop, () => close(true));
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !isOpen() || e.defaultPrevented) return;
     e.preventDefault();

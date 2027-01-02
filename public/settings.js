@@ -1,5 +1,6 @@
 import { showMotion, hideMotion } from "./motion.js";
 import { setThemePreference, themePreference } from "./theme.js";
+import { registerOverlay } from "./overlay-stack.js";
 
 const wrapKey = "neyo.wrapCode";
 const suggestKey = "neyo.showSuggestions";
@@ -370,9 +371,7 @@ export function initSettings({ modelPicker }) {
     closeSelect();
     render();
   });
-  document.addEventListener("keydown", (event) => {
-    if (layer.hidden || event.key !== "Escape") return;
-    event.preventDefault();
+  const escapeSettings = () => {
     if (openMenu) {
       closeSelect();
       render();
@@ -384,6 +383,12 @@ export function initSettings({ modelPicker }) {
       return;
     }
     shut();
+  };
+  registerOverlay("settings", layer, escapeSettings);
+  document.addEventListener("keydown", (event) => {
+    if (layer.hidden || event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault();
+    escapeSettings();
   });
   window.addEventListener("resize", () => { if (!layer.hidden) render(); });
 

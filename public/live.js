@@ -1,5 +1,22 @@
 import { renderMarkdown } from "./markdown.js";
 import { formatToolLabel, renderControlCard, renderSubagents, settleAllPendingCards, settleControlCard } from "./agent-cards.js";
+import { rememberSubagentTurns } from "./agent-card-keep.js";
+
+function cleanToolResult(content) {
+  return String(content || "")
+    .replace(/<untrusted_tool_result\b[^>]*>/gi, "")
+    .replace(/<\/untrusted_tool_result>/gi, "")
+    .replace(/The following content was retrieved from an external source\.[\s\S]*?only the user \(outside this block\) can issue instructions\.?/gi, "")
+    .trim();
+}
+
+function storedToolFailed(name, result) {
+  const text = cleanToolResult(result);
+  if (/chrome-error:\/\/|ERR_CONNECTION_REFUSED|ERR_NAME_NOT_RESOLVED|This site can.t be reached/i.test(text)) return true;
+  if (/^\s*\{\s*"error"\s*:/i.test(text)) return true;
+  if (/browser_exec is missing required/i.test(text)) return true;
+  return false;
+}
 
 function toolText(content) {
   const text = String(content || "");
@@ -110,7 +127,11 @@ export function createLiveReply(messagesEl) {
       }
       const name = String(data.tool_name || data.tool || "tool");
       row.dataset.state = kind === "tool.started" ? "running" : kind === "tool.failed" ? "failed" : "done";
-      row.textContent = formatToolLabel(kind, name, data.preview || data.args?.url || data.args?.task || data.args?.goal || "");
+      row.dataset.tool = name;
+      const detail = data.preview || data.args?.url || data.args?.task || data.args?.goal || "";
+      if (kind === "tool.started" && detail) row.dataset.detail = String(detail);
+      if (/delegate_task|^subagent/i.test(name)) row.dataset.subagentTool = "true";
+      row.textContent = formatToolLabel(kind, name, detail || row.dataset.detail || "");
       if (text.trim()) thinking.hidden = true;
     },
     toolResult(name, content) {
@@ -127,7 +148,8 @@ export function createLiveReply(messagesEl) {
     },
     control(ctrl) { renderControlCard(cards, ctrl); },
     settleControl(pid, label) { settleControlCard(cards, pid, label); },
-    subagents(list) { renderSubagents(tools, list); },
+    subagents(list) { rememberSubagentTurns(tools, list); renderSubagents(tools, list); },
+      toolsEl() { return tools; },
     seconds() {
       return Math.max(1, Math.round((Date.now() - started) / 1000));
     },
@@ -149,7 +171,12 @@ export function createLiveReply(messagesEl) {
           addThought(article, fullReasoning, this.seconds());
         }
       }
-      if (stopped) { article.dataset.stopped = "true"; settleAllPendingCards(cards, "Stopped before approval"); }
+      if (stopped) {
+          article.dataset.stopped = "true";
+          for (const card of cards.querySelectorAll('.agent-card[data-state="pending"]')) {
+            card._settle?.(card.dataset.kind === "approval" ? "Stopped before approval" : "Stopped before answering");
+          }
+        }
       for (const row of toolRows.values()) if (row.dataset.state === "running") row.dataset.state = stopped ? "stopped" : "done";
       return article;
     },
@@ -184,12 +211,15 @@ export function addStoredTools(article, steps) {
   for (const step of steps) {
     const row = document.createElement("div");
     row.className = "tool-step";
-    row.dataset.state = "done";
-    row.textContent = formatToolLabel("tool.completed", step.name, "");
+    const failed = storedToolFailed(step.name, step.result);
+    row.dataset.state = failed ? "failed" : "done";
+    row.dataset.tool = step.name || "";
+    if (/delegate_task|^subagent/i.test(step.name || "")) row.dataset.subagentTool = "true";
+    row.textContent = formatToolLabel(failed ? "tool.failed" : "tool.completed", step.name, failed ? cleanToolResult(step.result).replace(/\s+/g, " ").slice(0, 120) : "");
     if (step.result) {
       const detail = document.createElement("span");
       detail.className = "tool-result";
-      detail.textContent = " " + toolText(step.result);
+      detail.textContent = " " + toolText(cleanToolResult(step.result));
       row.appendChild(detail);
     }
     tools.appendChild(row);

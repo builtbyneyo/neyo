@@ -1,3 +1,4 @@
+import { registerOverlay } from "./overlay-stack.js";
 import { hideMotion, showMotion } from "./motion.js";
 const menuEl = document.querySelector("#session-menu");
 const backdropEl = document.querySelector("#chat-dialog-backdrop");
@@ -128,6 +129,7 @@ export function openSessionMenu({ session, trigger, onAction, items: customItems
     buttons[focusIdx].focus();
   }
 
+  registerOverlay("session-menu", menuEl, () => closeSessionMenu(true));
   const onKeyDown = (event) => {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -209,6 +211,7 @@ function runDialog({ title, description, inputValue, confirmLabel, danger, trigg
       }
       finish(true);
     };
+    registerOverlay("chat-dialog", backdropEl, () => finish(null));
     const onKeyDown = (e) => {
       if (e.key === "Escape") { e.preventDefault(); return finish(null); }
       if (e.key === "Enter" && hasInput && document.activeElement === inputEl) { e.preventDefault(); return onConfirm(); }

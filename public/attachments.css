@@ -201,7 +201,7 @@
 #attach-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 65;
+  z-index: var(--z-attach-backdrop);
   background: var(--backdrop);
   opacity: 1;
   transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -216,7 +216,7 @@
 }
 #attach-menu {
   position: fixed;
-  z-index: 56;
+  z-index: var(--z-attach-menu);
   width: 240px;
   padding: 7px;
   border-radius: 16px;
@@ -288,7 +288,7 @@
 #attach-lightbox {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  z-index: var(--z-lightbox);
   background: color-mix(in srgb, var(--bg) 95%, transparent);
   backdrop-filter: blur(16px);
   display: flex;
@@ -386,7 +386,7 @@
   }
 }
 
-#toast { z-index: 80; }
+#toast { z-index: var(--z-toast); }
 @media (max-width: 768px) {
   .sent-attach-img {
     max-width: min(330px, 100%);

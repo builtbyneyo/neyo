@@ -1,3 +1,4 @@
+import { registerOverlay } from "./overlay-stack.js";
 import { showMotion, hideMotion, isMotionOpen } from "./motion.js";
 const storageKey = "neyo.selectedModel";
 const effortKey = "neyo.reasoningEffort";
@@ -230,6 +231,7 @@ export function initModelPicker({ pill, label, shortModelName }) {
     if (menu.contains(event.target) || pill.contains(event.target)) return;
     setOpen(false);
   });
+  registerOverlay("model-picker", menu, () => { setOpen(false); pill.focus(); });
   document.addEventListener("keydown", (event) => {
     if (menu.hidden) return;
     if (event.key === "Escape") {

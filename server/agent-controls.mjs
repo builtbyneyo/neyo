@@ -1,6 +1,7 @@
 import { hermesJson, redact, SESSION_ID } from "./hermes.mjs";
 import { upstreamId } from "./branch-state.mjs";
 import { webappConfigured, webappRpc } from "./webapp.mjs";
+import { loadRecentHistory, subagentsFromHistory } from "./subagent-history.mjs";
 
 const PROMPT_ID = /^[A-Za-z0-9_.:-]{1,160}$/;
 const VALID_APPROVAL_CHOICES = new Set(["once", "session", "deny"]);
@@ -37,7 +38,7 @@ function normalizeControl(config, sessionId, runId, raw) {
   const rawChoices = Array.isArray(raw.choices) ? raw.choices : Array.isArray(raw.options) ? raw.options : [];
   const choices = kind === "approval"
     ? rawChoices.map((c) => String(c || "").toLowerCase()).filter((c) => VALID_APPROVAL_CHOICES.has(c))
-    : rawChoices.map((c) => typeof c === "string" ? c : String(c?.label || c?.value || c || "")).filter(Boolean).slice(0, 12);
+    : rawChoices.map((c) => typeof c === "string" ? c : String(c?.label || c?.value || c || "")).filter(Boolean);
   if (kind === "approval" && !choices.length) choices.push("once", "deny");
   const execGen = raw.execution_generation !== undefined && raw.execution_generation !== null ? Number(raw.execution_generation) : 0;
   return {
@@ -63,12 +64,37 @@ function normalizeSubagents(config, rawList) {
     const goal = redact(config, String(s?.goal || s?.task || s?.name || s?.description || "Subagent")).slice(0, 160);
     const st = String(s?.status || "running").toLowerCase();
     const status = st === "completed" || st === "done" || st === "succeeded" ? "done"
-      : st === "failed" || st === "error" || st === "cancelled" || st === "stopped" ? "failed"
+      : st === "failed" || st === "error" || st === "timeout" || st === "failure" || st === "stalled" ? "failed"
+      : st === "stopped" || st === "cancelled" || st === "interrupted" ? "stopped"
       : "running";
     const result = redact(config, String(s?.summary || s?.result || s?.error || s?.last_tool || "")).slice(0, 200);
-    return { id, goal, status, toolCount: Number(s?.tool_count) || 0, result };
+    return { id, goal, status, toolCount: Number(s?.tool_count) || 0, result, delegationId: String(s?.delegation_id || ""), taskIndex: Number.isFinite(Number(s?.task_index)) ? Number(s.task_index) : null, runId: "" };
   });
 }
+
+
+function mergeSubagents(prev, live, outcomes, runId) {
+  const map = new Map();
+  for (const item of prev || []) map.set(item.id, { ...item });
+  for (const item of live || []) {
+    const prior = map.get(item.id);
+    map.set(item.id, { ...prior, ...item, runId: prior?.runId || runId || "" });
+  }
+  for (const outcome of Array.isArray(outcomes) ? outcomes : []) {
+    const delegationId = String(outcome?.delegation_id || "");
+    const taskIndex = Number(outcome?.task_index);
+    for (const item of map.values()) {
+      if (!delegationId || item.delegationId !== delegationId || item.taskIndex !== taskIndex) continue;
+      const st = String(outcome?.status || "").toLowerCase();
+      item.status = st === "completed" || st === "done" || st === "succeeded" ? "done"
+        : st === "stopped" || st === "cancelled" || st === "interrupted" ? "stopped"
+        : st === "failed" || st === "error" || st === "timeout" || st === "failure" || st === "stalled" ? "failed"
+        : item.status;
+    }
+  }
+  return [...map.values()];
+}
+
 
 export function ensureControls(store) {
   if (!store.controls) store.controls = createControlStore();
@@ -120,6 +146,7 @@ export function startRunControlObserver(config, store, turn, push) {
     if (sid && turn.runId) {
       const r = await hermesJson(config, "GET", "/v1/runs/" + encodeURIComponent(turn.runId), undefined, 6000, true);
       if (stopped || turn.done) return;
+      if (r.status !== 200 || !r.data || typeof r.data !== "object") return;
       const list = Array.isArray(r.data?.pending_controls) ? r.data.pending_controls : [];
       const liveIds = new Set();
       for (const raw of list) {
@@ -133,6 +160,7 @@ export function startRunControlObserver(config, store, turn, push) {
       }
       for (const pid of [...emitted]) {
         if (!liveIds.has(pid)) {
+          if (ensureControls(store).inflight.has(pKey(sid, pid))) continue;
           emitted.delete(pid);
           const cs = ensureControls(store);
           const settled = cs.settled.get(pKey(sid, pid));
@@ -144,9 +172,11 @@ export function startRunControlObserver(config, store, turn, push) {
     if (sid && webappConfigured(config)) {
       const sub = await webappRpc(config, "subagent.list", { session_id: upstreamId(config, sid) }, 5000);
       if (stopped || turn.done) return;
-      if (sub.ok && Array.isArray(sub.result?.subagents) && sub.result.subagents.length) {
-        const items = normalizeSubagents(config, sub.result.subagents);
-        ensureControls(store).subagents.set(sid, items);
+      if (sub.ok && sub.result) {
+          const cs = ensureControls(store);
+          const live = normalizeSubagents(config, Array.isArray(sub.result.subagents) ? sub.result.subagents : []);
+          const items = mergeSubagents(cs.subagents.get(sid) || [], live, sub.result.outcomes, turn.runId || "");
+          cs.subagents.set(sid, items);
         const sig = JSON.stringify(items);
         if (sig !== lastSubJson) {
           lastSubJson = sig;
@@ -193,10 +223,11 @@ export async function refreshSessionControls(config, store, sessionId) {
         if (item) livePromptIds.add(item.promptId);
       }
     }
-    if (subs.ok && Array.isArray(subs.result?.subagents)) {
-      const items = normalizeSubagents(config, subs.result.subagents);
-      if (items.length) cs.subagents.set(sessionId, items);
-    }
+    if (subs.ok && subs.result) {
+        const live = normalizeSubagents(config, Array.isArray(subs.result.subagents) ? subs.result.subagents : []);
+        const items = mergeSubagents(cs.subagents.get(sessionId) || [], live, subs.result.outcomes, activeTurn?.runId || "");
+        cs.subagents.set(sessionId, items);
+      }
   }
   const controls = [];
   for (const [k, item] of cs.pending.entries()) {
@@ -207,6 +238,9 @@ export async function refreshSessionControls(config, store, sessionId) {
     }
     controls.push(item);
   }
+  const rows = await loadRecentHistory(hermesJson, config, upstreamId(config, sessionId));
+  const merged = subagentsFromHistory(config, rows, cs.subagents.get(sessionId) || []);
+  if (merged.length) cs.subagents.set(sessionId, merged);
   return { sessionId, controls, subagents: cs.subagents.get(sessionId) || [] };
 }
 
@@ -217,8 +251,13 @@ export async function handleAgentControlRoutes(req, res, config, store, url, { j
     if (req.method !== "GET") return json(res, 405, { error: "method_not_allowed" }), true;
     const sessionId = decodeURIComponent(listMatch[1]);
     if (!SESSION_ID.test(sessionId)) return json(res, 400, { error: "invalid_session_id" }), true;
-    const data = await refreshSessionControls(config, store, sessionId);
-    return json(res, 200, data), true;
+    try {
+      const data = await refreshSessionControls(config, store, sessionId);
+      return json(res, 200, data), true;
+    } catch (error) {
+      if (error?.message === "history_unavailable") return json(res, 502, { error: "history_unavailable", message: "Could not read this chat's history from Hermes." }), true;
+      throw error;
+    }
   }
 
   const appMatch = p.match(/^\/api\/chat\/sessions\/([^/]+)\/approvals\/([^/]+)$/);
@@ -311,7 +350,7 @@ export async function handleAgentControlRoutes(req, res, config, store, url, { j
     cs.inflight.add(key);
     try {
       let resUp = null;
-      if (item.runId && item.source === "run") {
+      if (item.runId) {
         resUp = await hermesJson(config, "POST", "/v1/runs/" + encodeURIComponent(item.runId) + "/clarify", {
           request_id: promptId, execution_generation: item.executionGeneration, answer: isConfirm ? (confirmed ? "yes" : "no") : answer,
         }, 15000, true);
