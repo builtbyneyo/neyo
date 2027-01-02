@@ -83,6 +83,18 @@ const screens = [
   { name: "iphone-dark-settings", w: 390, h: 844, theme: "dark", settings: "main" },
   { name: "iphone-light-settings-appearance", w: 390, h: 844, theme: "light", settings: "appearance" },
   { name: "iphone-dark-settings-appearance", w: 390, h: 844, theme: "dark", settings: "appearance" },
+  { name: "desktop-light-settings-model", w: 1920, h: 1072, theme: "light", settings: "model" },
+  { name: "desktop-dark-settings-model", w: 1920, h: 1072, theme: "dark", settings: "model" },
+  { name: "desktop-light-settings-connection", w: 1920, h: 1072, theme: "light", settings: "connection" },
+  { name: "desktop-dark-settings-connection", w: 1920, h: 1072, theme: "dark", settings: "connection" },
+  { name: "desktop-light-settings-about", w: 1920, h: 1072, theme: "light", settings: "about" },
+  { name: "desktop-dark-settings-about", w: 1920, h: 1072, theme: "dark", settings: "about" },
+  { name: "iphone-light-settings-model", w: 390, h: 844, theme: "light", settings: "model" },
+  { name: "iphone-dark-settings-model", w: 390, h: 844, theme: "dark", settings: "model" },
+  { name: "iphone-light-settings-connection", w: 390, h: 844, theme: "light", settings: "connection" },
+  { name: "iphone-dark-settings-connection", w: 390, h: 844, theme: "dark", settings: "connection" },
+  { name: "iphone-light-settings-about", w: 390, h: 844, theme: "light", settings: "about" },
+  { name: "iphone-dark-settings-about", w: 390, h: 844, theme: "dark", settings: "about" },
 ];
 
 const crcTable = new Uint32Array(256);
@@ -201,7 +213,7 @@ async function run() {
     });
     await new Promise((r) => stubServer.listen(0, "127.0.0.1", r));
     stubOrigin = "http://127.0.0.1:" + stubServer.address().port;
-    appServer = createNeyoServer({ hermesBaseUrl: "http://127.0.0.1:" + stubServer.address().port, hermesApiKey: "" });
+    appServer = createNeyoServer({ hermesBaseUrl: "http://127.0.0.1:" + stubServer.address().port, hermesApiKey: "", userLabel: "Alex" });
     await new Promise((r) => appServer.listen(0, "127.0.0.1", r));
     baseUrl = "http://127.0.0.1:" + appServer.address().port;
   }
@@ -249,7 +261,7 @@ async function run() {
         if (${JSON.stringify(s.settings || "")}) {
           document.querySelector("#account-btn")?.click();
           document.querySelector("#menu-settings")?.click();
-          if (${JSON.stringify(s.settings || "")} === "appearance" && innerWidth <= 768) document.querySelector('.settings-nav-item[data-section="appearance"]')?.click();
+          if (${JSON.stringify(s.settings || "")} !== "main") document.querySelector(".settings-nav-item[data-section=${s.settings}]")?.click();
         }
       })()` });
       if (s.focus || s.typed) {

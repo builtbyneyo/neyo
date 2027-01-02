@@ -5,10 +5,10 @@ const suggestKey = "neyo.showSuggestions";
 const repoUrl = "https://github.com/builtbyneyo/neyo";
 
 const sections = [
-  { id: "appearance", label: "Appearance", icon: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/>' },
-  { id: "model", label: "Model", icon: '<path d="M12 3 4 7.5 12 12l8-4.5L12 3z"/><path d="M4 12.5 12 17l8-4.5"/><path d="M4 16.5 12 21l8-4.5"/>' },
-  { id: "connection", label: "Connection", icon: '<path d="M8 12h8"/><path d="M7 8H6a4 4 0 0 0 0 8h1"/><path d="M17 8h1a4 4 0 0 1 0 8h-1"/>' },
-  { id: "about", label: "About", icon: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5"/><path d="M12 8h.01"/>' },
+  { id: "appearance", label: "Appearance", icon: '<circle cx="12" cy="12" r="9.5"/><path d="M12 2.5v19M12 7.5h8.4M12 12h9.5M12 16.5h8.4"/>' },
+  { id: "model", label: "Model", icon: '<path d="m12 2.5 9.5 5-9.5 5-9.5-5z"/><path d="m3 12 9 4.8 9-4.8"/><path d="m3 16.5 9 4.8 9-4.8"/>' },
+  { id: "connection", label: "Connection", icon: '<path d="M12 22v-5"/><path d="M15 8L15 2"/><path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z"/><path d="M9 8L9 2"/>' },
+  { id: "about", label: "About", icon: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>' },
 ];
 
 function readFlag(key, fallback) {
@@ -59,12 +59,12 @@ export function initSettings({ modelPicker }) {
   const back = el("button", "settings-icon-btn settings-back");
   back.type = "button";
   back.setAttribute("aria-label", "Back");
-  back.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg>';
+  back.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 6-6 6 6 6M4 12h16"/></svg>';
   const title = el("h2", "settings-title", "Settings");
   const close = el("button", "settings-icon-btn settings-close");
   close.type = "button";
   close.setAttribute("aria-label", "Close settings");
-  close.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  close.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
   header.append(back, title, close);
   const body = el("div", "settings-body");
   const nav = el("div", "settings-nav");
@@ -176,7 +176,6 @@ export function initSettings({ modelPicker }) {
     const box = el("div", "settings-panel");
     const heading = el("h3", "settings-heading");
     const group = el("div", "settings-group");
-    const themeNames = { system: "System", light: "Light", dark: "Dark" };
     if (section === "appearance") {
       heading.textContent = "Appearance";
       box.append(heading, el("p", "settings-section-label", "Appearance"));
@@ -195,7 +194,7 @@ export function initSettings({ modelPicker }) {
       }
     } else if (section === "model") {
       heading.textContent = "Model";
-      box.append(heading, el("p", "settings-section-label", "Default model"));
+      box.append(heading, el("p", "settings-section-label", "Model"));
       const ids = modelPicker.list();
       const current = modelPicker.current();
       group.append(row("Default model", selectControl(current, ids.map((id) => ({ value: id, label: id })), (id) => modelPicker.choose(id), "Default model"), "Used for new messages."));
@@ -223,7 +222,7 @@ export function initSettings({ modelPicker }) {
       const hit = matches(item.label) || (item.id === "appearance" && ["theme", "wrap long code blocks", "show suggestions"].some(matches)) || (item.id === "model" && matches("Default model")) || (item.id === "about" && (matches("Version") || matches("Repository")));
       if (!hit) continue;
       const button = el("button", "settings-nav-item");
-      button.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + item.icon + '</svg>');
+      button.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + item.icon + '</svg>');
       button.append(el("span", "", item.label));
       button.type = "button";
       button.dataset.section = item.id;

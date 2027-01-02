@@ -52,7 +52,7 @@ export function loadConfig(options = {}) {
   if (env.NEYO_PORT) config.port = Number(env.NEYO_PORT);
   if (env.HERMES_BASE_URL) config.hermesBaseUrl = env.HERMES_BASE_URL;
   if (env.HERMES_API_KEY) config.hermesApiKey = env.HERMES_API_KEY;
-  for (const key of ["host", "port", "hermesBaseUrl", "hermesApiKey", "upstreamTimeoutMs"]) {
+  for (const key of ["host", "port", "hermesBaseUrl", "hermesApiKey", "upstreamTimeoutMs", "userLabel"]) {
     if (options[key] !== undefined) config[key] = options[key];
   }
   config.port = Number(config.port);
