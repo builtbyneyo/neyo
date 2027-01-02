@@ -16,6 +16,11 @@ function mapStatus(status) {
   return "";
 }
 
+export function isInternalDelegationNotice(content) {
+  const text = typeof content === "string" ? content : "";
+  return /^\[?ASYNC DELEGATION (?:BATCH COMPLETE|TASK FAILED)\b/i.test(text.trim());
+}
+
 function readTaskBlocks(text) {
   const blocks = [];
   const re = /---\s*([✓✗⚠])\s*TASK\s+(\d+)\/(\d+)(?::\s*([^\n(]*?))?\s*\(status=([^,)]+)[^)]*\)\s*---\n?([\s\S]*?)(?=\n---\s*[✓✗⚠]\s*TASK\s+|\n\[|$)/g;
@@ -47,7 +52,14 @@ export function subagentsFromHistory(config, rows, prev) {
       failedEarly.set(early[1] + ":" + (Number(early[2]) - 1), { status, result: err.slice(0, 200) });
     }
   }
+  let userTurnIndex = -1;
+  let userMessageId = "";
   for (const row of Array.isArray(rows) ? rows : []) {
+    if (row?.role === "user" && String(row.content || "").trim() && !isInternalDelegationNotice(row.content)) {
+      userTurnIndex += 1;
+      userMessageId = row.id !== undefined && row.id !== null ? String(row.id) : "";
+      continue;
+    }
     if (row?.role !== "tool" || !/delegate_task/i.test(String(row?.tool_name || ""))) continue;
     const parsed = parseJsonish(row.content);
     if (!parsed) continue;
@@ -74,6 +86,8 @@ export function subagentsFromHistory(config, rows, prev) {
         delegationId: delegationId || prior.delegationId || "",
         taskIndex: index,
         runId: prior.runId || "",
+        userTurnIndex: userTurnIndex >= 0 ? userTurnIndex : (Number.isInteger(prior.userTurnIndex) ? prior.userTurnIndex : -1),
+        userMessageId: userMessageId || prior.userMessageId || "",
       });
     });
   }

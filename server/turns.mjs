@@ -1,4 +1,4 @@
-import { recordTurnEvent, startRunControlObserver } from "./agent-controls.mjs";
+import { recordTurnEvent, settleSessionControlsOnStop, startRunControlObserver } from "./agent-controls.mjs";
 import { DEFAULT_TONE, hermesHeaders, hermesJson, redact } from "./hermes.mjs";
 import { hermesDefaultModel } from "./defaults.mjs";
 import { createStreamRedactor, redactSecrets, redactValue, secretList } from "./redact.mjs";
@@ -71,6 +71,7 @@ function finish(turn, status) {
   if (turn.done) return;
   flushHeld(turn);
   turn.stopObserver?.();
+  if (status === "cancelled") turn.onCancelled?.();
   turn.done = true;
   turn.resolveRunId?.();
   turn.status = status;
@@ -319,6 +320,7 @@ async function startTurnBody(config, store, input) {
     createdAt: Date.now(), endedAt: 0, error: null,
     secrets: secretList(config),
   };
+  turn.onCancelled = () => settleSessionControlsOnStop(store, turn.sessionId, turn.message);
   turn.redactor = createStreamRedactor(turn.secrets);
   turn.runIdReady = new Promise((resolve) => { turn.resolveRunId = resolve; });
   store.turns.set(turn.id, turn);

@@ -65,6 +65,25 @@ export function renderMessage(role, content, extra = {}) {
   return article;
 }
 
+export function isInternalHermesRow(msg) {
+  if (msg?.role !== "user") return false;
+  const text = textOf(msg.content).trim();
+  return /^\[?ASYNC DELEGATION (?:BATCH COMPLETE|TASK FAILED)\b/i.test(text);
+}
+
+function flushSteps(steps, lastAssistant, helpers) {
+  if (!steps.length) return;
+  let host = lastAssistant;
+  if (!host && messagesEl) {
+    host = document.createElement("article");
+    host.className = "message";
+    host.dataset.role = "assistant";
+    host.innerHTML = '<div class="message-body"></div>';
+    messagesEl.appendChild(host);
+  }
+  if (host) helpers.tools?.(host, steps);
+}
+
 // Renders stored Hermes rows. Tool results sit between assistant rows and are shown on the reply that follows them.
 export function renderHistory(rows, helpers) {
   const attCursor = { used: new Set() };
@@ -73,7 +92,7 @@ export function renderHistory(rows, helpers) {
   let lastUserIdx = -1;
   let lastAssistantIdx = -1;
   rows.forEach((m, i) => {
-    if (m.role === "user" && textOf(m.content).trim()) lastUserIdx = i;
+    if (m.role === "user" && textOf(m.content).trim() && !isInternalHermesRow(m)) lastUserIdx = i;
     if (m.role === "assistant" && textOf(m.content).trim()) lastAssistantIdx = i;
   });
   rows.forEach((msg, idx) => {
@@ -82,7 +101,8 @@ export function renderHistory(rows, helpers) {
       return;
     }
     if (msg.role === "user") {
-      if (steps.length && lastAssistant) helpers.tools?.(lastAssistant, steps);
+      if (isInternalHermesRow(msg)) return;
+      flushSteps(steps, lastAssistant, helpers);
       steps = [];
       lastAssistant = null;
       const parsed = extractMessageAttachments(textOf(msg.content), helpers.attachments || [], attCursor);
@@ -109,7 +129,7 @@ export function renderHistory(rows, helpers) {
     }
     lastAssistant = article || lastAssistant;
   });
-  if (steps.length && lastAssistant) helpers.tools?.(lastAssistant, steps);
+  flushSteps(steps, lastAssistant, helpers);
 }
 
 export function scrollMessagesToEnd() {

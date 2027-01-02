@@ -3,7 +3,8 @@
   flex-direction: column;
 }
 
-.agent-cards:empty {
+.agent-cards:empty,
+.message:has(.agent-card[data-state="pending"]) > .thinking {
   display: none;
 }
 

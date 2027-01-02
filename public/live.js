@@ -10,11 +10,24 @@ function cleanToolResult(content) {
     .trim();
 }
 
-function storedToolFailed(name, result) {
+export function storedToolFailed(name, result) {
   const text = cleanToolResult(result);
-  if (/chrome-error:\/\/|ERR_CONNECTION_REFUSED|ERR_NAME_NOT_RESOLVED|This site can.t be reached/i.test(text)) return true;
-  if (/^\s*\{\s*"error"\s*:/i.test(text)) return true;
+  if (!text) return false;
   if (/browser_exec is missing required/i.test(text)) return true;
+  if (text.startsWith("{")) {
+    try {
+      const obj = JSON.parse(text);
+      if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+        if (obj.error) return true;
+        if (obj.ok === false || obj.status === "error") return true;
+        if (typeof obj.url === "string" && /^chrome-error:\/\//i.test(obj.url.trim())) return true;
+        return false;
+      }
+    } catch {}
+  }
+  if (/^\s*\{\s*"error"\s*:/i.test(text)) return true;
+  if (/^\s*(?:chrome-error:\/\/|This site can['’]t be reached|net::ERR_[A-Z0-9_]+|ERR_CONNECTION_REFUSED|ERR_NAME_NOT_RESOLVED|Error:|Navigation failed|Failed to navigate|Browser error:)/i.test(text)) return true;
+  if (/^url\s*:\s*chrome-error:\/\//im.test(text)) return true;
   return false;
 }
 

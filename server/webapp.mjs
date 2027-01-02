@@ -95,6 +95,57 @@ export async function webappRpc(config, method, inputParams = {}, timeoutMs = 15
   });
 }
 
+export async function webappSessionRpc(config, sessionId, method, inputParams = {}, timeoutMs = 15000) {
+  const upstreamSid = upstreamId(config, sessionId);
+  const params = translateBody(config, inputParams);
+  const token = readWebappToken(config);
+  if (!config.hermesWebappUrl || !token || typeof WebSocket !== "function") {
+    return { ok: false, unavailable: true, error: "webapp_unavailable" };
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { ws.close(); } catch {}
+      resolve(value);
+    };
+    const ws = new WebSocket(wsUrl(config, token));
+    const resumeId = "res_" + randomUUID();
+    const callId = "rpc_" + randomUUID();
+    const timer = setTimeout(() => finish({ ok: false, unavailable: true, error: "timeout" }), timeoutMs);
+    ws.addEventListener("open", () => {
+      ws.send(JSON.stringify({ id: resumeId, method: "session.resume", params: { session_id: upstreamSid } }));
+    }, { once: true });
+    ws.addEventListener("message", (ev) => {
+      let msg = null;
+      try { msg = JSON.parse(String(ev.data)); } catch { return; }
+      if (msg.id === resumeId) {
+        if (msg.error) {
+          return finish({ ok: false, resumeFailed: true, error: msg.error.message || "resume_failed", data: msg.error.data || null, code: msg.error.code });
+        }
+        const resumed = msg.result && typeof msg.result === "object" ? msg.result : {};
+        const pid = String(params.prompt_id || params.request_id || "");
+        const list = [...(Array.isArray(resumed.prompts) ? resumed.prompts : []), ...(Array.isArray(resumed.open_requests) ? resumed.open_requests : [])];
+        const match = pid ? list.find((item) => String(item?.prompt_id || item?.request_id || item?.id || "") === pid) : null;
+        const freshGen = Number(match?.execution_generation ?? resumed.execution_generation);
+        if (Number.isFinite(freshGen) && freshGen > 0) params.execution_generation = freshGen;
+        if (params.session_id) params.session_id = upstreamSid;
+        ws.send(JSON.stringify({ id: callId, method, params }));
+        return;
+      }
+      if (msg.id !== callId) return;
+      if (msg.error) finish({ ok: false, error: msg.error.message || "rpc_error", data: msg.error.data || null, code: msg.error.code });
+      else {
+        try { finish({ ok: true, result: publicData(config, msg.result) }); }
+        catch { finish({ ok: false, error: "branch_state_unavailable" }); }
+      }
+    });
+    ws.addEventListener("error", () => finish({ ok: false, unavailable: true, error: "ws_error" }), { once: true });
+    ws.addEventListener("close", () => finish({ ok: false, unavailable: true, error: "ws_closed" }), { once: true });
+  });
+}
 export async function streamWebappTurn(config, { sessionId, message, tone, model, reasoningEffort, onEvent, signal }) {
   const token = readWebappToken(config);
   if (!config.hermesWebappUrl || !token || typeof WebSocket !== "function") {

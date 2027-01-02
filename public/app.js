@@ -7,8 +7,7 @@ import { initModelPicker } from "./model-picker.js";
 import { initSettings } from "./settings.js";
 import { initVoice } from "./voice.js";
 import { initSpeech } from "./speech.js";
-import { renderControlCard } from "./agent-cards.js";
-import { followRunningSubagents, placeHistorySubagents, rememberAgentCards, restoreAgentCards } from "./agent-card-keep.js";
+import { followRunningSubagents, placeHistorySubagents, placePendingControls, rememberAgentCards, restoreAgentCards } from "./agent-card-keep.js";
 import { initAttachments } from "./attachments.js";
 import { addStoredTools, addThought } from "./live.js";
 import { createReplyTracker, readDraft, writeDraft } from "./conversation.js";
@@ -287,27 +286,14 @@ async function loadHistory(id) {
   clearMessages();
   if (messagesEl) messagesEl.dataset.sessionId = id;
   renderHistory(payload?.data || [], { ...historyHelpers, sessionId: id, attachments: attData?.attachments || [] });
-  const ctrlData = ctrlResult.ok ? ctrlResult.data : { controls: [], subagents: [] };
+  const ctrlData = ctrlResult.ok ? ctrlResult.data : { controls: [], subagents: [], settled: [] };
   const controls = Array.isArray(ctrlData?.controls) ? ctrlData.controls : [];
   const subagents = Array.isArray(ctrlData?.subagents) ? ctrlData.subagents : [];
+  const settled = Array.isArray(ctrlData?.settled) ? ctrlData.settled : [];
   if (!ctrlResult.ok) showError("Could not load approvals and subagents: " + (ctrlResult.error?.message || "request failed"));
-  if (controls.length || subagents.length) {
-    let host = [...messagesEl.querySelectorAll('.message[data-role="assistant"]')].at(-1);
-    if (!host) {
-      host = document.createElement("article");
-      host.className = "message";
-      host.dataset.role = "assistant";
-      host.innerHTML = '<div class="tool-steps"></div><div class="agent-cards"></div><div class="message-body"></div>';
-      messagesEl.appendChild(host);
-    }
-    if (subagents.length) placeHistorySubagents(messagesEl, subagents);
-    if (controls.length) {
-      let cards = host.querySelector(".agent-cards");
-      if (!cards) { cards = document.createElement("div"); cards.className = "agent-cards"; host.insertBefore(cards, host.querySelector(".message-body")); }
-      for (const ctrl of controls) renderControlCard(cards, ctrl);
-    }
-  }
-  restoreAgentCards(id, messagesEl);
+  if (subagents.length) placeHistorySubagents(messagesEl, subagents);
+  if (controls.length) placePendingControls(messagesEl, controls);
+  restoreAgentCards(id, messagesEl, settled);
   if (live) messagesEl.appendChild(live);
   followRunningSubagents(id, messagesEl, subagents, () => id === currentSessionId && historyToken === viewToken && loadSeq === historyLoadSeq);
   scrollMessagesToEnd();

@@ -39,15 +39,20 @@ export function createTurnFlow(ctx) {
       if (token !== ctx.viewToken) return;
       if (id) lastSeq = id;
       if (event === "neyo.turn") {
-        if (data.sessionId && !ctx.currentSessionId) ctx.currentSessionId = data.sessionId;
+        if (data.sessionId && !ctx.currentSessionId) {
+          ctx.currentSessionId = data.sessionId;
+          ctx.loadSessions?.().catch?.(() => {});
+        }
         return;
       }
       if (event === "neyo.session") {
+        const learned = !ctx.currentSessionId && Boolean(data.sessionId);
         if (!ctx.currentSessionId) ctx.currentSessionId = data.sessionId;
         if (ctx.activeTurn) {
           ctx.activeTurn.sessionId = data.sessionId;
           movePending(ctx.activeTurn);
         }
+        if (learned) ctx.loadSessions?.().catch?.(() => {});
         return;
       }
       if (event === "run.started" && ctx.activeTurn && data.run_id) ctx.activeTurn.runId = data.run_id;
@@ -78,13 +83,22 @@ export function createTurnFlow(ctx) {
     if (status === "interrupted" || result.failure || !result.end) {
       ctx.showRecovery(result.failure?.message || "The connection was interrupted before the response finished.", { retry: false, discard: true });
     }
+    const focusedStatus = document.activeElement?.closest?.(".agent-card-status");
+    const focusedCardId = focusedStatus?.closest?.(".agent-card")?.dataset?.promptId || "";
+    const keepStatusFocus = Boolean(focusedStatus);
     if (ctx.currentSessionId) {
       try { await ctx.loadHistory(ctx.currentSessionId); } catch {}
       if (token !== ctx.viewToken) return;
       await ctx.refreshUsage(ctx.currentSessionId);
     }
     await ctx.loadSessions();
-    if (token === ctx.viewToken && ctx.inputEl && !turn.spoken) ctx.inputEl.focus();
+    if (token !== ctx.viewToken) return;
+    if (keepStatusFocus) {
+      const sel = focusedCardId ? '.agent-card[data-prompt-id="' + CSS.escape(focusedCardId) + '"] .agent-card-status' : ".agent-card-status";
+      const target = ctx.messagesEl?.querySelector?.(sel);
+      if (target) { target.focus({ preventScroll: true }); return; }
+    }
+    if (ctx.inputEl && !turn.spoken) ctx.inputEl.focus();
   }
 
   function restoreElsewhere(turn) {

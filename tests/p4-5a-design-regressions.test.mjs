@@ -27,7 +27,7 @@ test("design 3: settled cards are remembered and restored around history reload"
   const app = read("public/app.js");
   const remember = app.indexOf("rememberAgentCards(id, messagesEl)");
   const clear = app.indexOf("clearMessages();", remember);
-  const restore = app.indexOf("restoreAgentCards(id, messagesEl)");
+  const restore = app.indexOf("restoreAgentCards(id, messagesEl");
   assert.ok(remember >= 0 && clear > remember && restore > clear);
   assert.match(read("public/live.js"), /Stopped before answering/);
   assert.match(read("public/live.js"), /Stopped before approval/);
