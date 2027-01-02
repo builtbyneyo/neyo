@@ -239,7 +239,7 @@ test("5b checks with separate Hermes profiles", { timeout: 60000 }, async (t) =>
     const p = profiles.get("ci-alpha");
     p.pending = [staged("38288726", "memory", "add", "Save this"), staged("72a14a00", "user", "add", "Discard this"), staged("fed1cd69", "user", "remove", null, "Previous user entry")];
     const list = (await api("GET", "/api/bots/ci-alpha/memory/pending")).data.items;
-    assert.deepEqual(list.map((x) => x.text), ["Save this", "Discard this", "Previous user entry"]);
+    assert.deepEqual(list.map((x) => x.text), ["Save this", "Discard this", "Remove: Previous user entry"]);
     assert.equal((await api("POST", "/api/bots/ci-alpha/memory/pending/38288726/approve", {})).status, 200);
     assert.equal((await api("POST", "/api/bots/ci-alpha/memory/pending/72a14a00/discard", {})).status, 200);
     assert.ok(p.memory.memory.includes("Save this"));

@@ -50,9 +50,11 @@ async function startMock(t) {
   const hermes = http.createServer(async (req, res) => {
     const p = new URL(req.url, "http://127.0.0.1").pathname;
     const j = (code, data) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(data)); };
+    if (p === "/api/sessions/s1" && req.method === "GET" && state.runSeq === 0 && !state.resumeRace) { state.resumeRace = true; await sleep(1200); }
     if (p === "/v1/health") return j(200, { status: "ok", version: "1.1.2" });
     if (p === "/v1/capabilities") return j(200, { features: {} });
     if (p === "/api/models") return j(200, { data: [{ id: "example-cedar" }] });
+    if (p === "/api/sessions" && req.method === "GET" && state.focusRace) await sleep(150);
     if (p === "/api/sessions" && req.method === "GET") return j(200, { data: [...state.sessions.values()].map((s) => ({ ...s, message_count: s.messages.length })) });
     if (p === "/api/sessions" && req.method === "POST") {
       const body = JSON.parse(await readBody(req) || "{}");
@@ -67,6 +69,7 @@ async function startMock(t) {
       const body = JSON.parse(await readBody(req) || "{}");
       state.pending = state.pending.filter((c) => c.prompt_id !== body.request_id);
       state.finishRun?.("Approved: " + body.choice);
+      if (state.runSeq === 2) { state.focusRace = true; await sleep(300); }
       return j(200, { run_id: mApp[1], status: "resolved", prompt_id: body.request_id });
     }
     const mStop = p.match(/^\/v1\/runs\/(run_\w+)\/stop$/);
@@ -180,12 +183,34 @@ test("Chunk 5a retest UI: stopped turn placement, focus retention, thinking hidd
     document.querySelector("#send-btn").click();
   })()`);
   await until(() => page.evalJs(`Boolean(document.querySelector('.agent-card[data-state="pending"] .agent-btn'))`), "pending card for focus");
+  // The turn ends before the approval response. Wait for the approval, history and final session reload.
   await page.evalJs(`(() => {
-    const btn = document.querySelector('.agent-card[data-state="pending"] .agent-btn');
-    btn.focus();
-    btn.click();
-  })()`);
-  await until(() => page.evalJs(`!document.querySelector('.live-reply') && document.body.textContent.includes('Approved:')`), "turn 3 finished");
+      window.focusTrace = [];
+      const send = window.fetch;
+      window.restoreFocusTrace = () => { window.fetch = send; };
+      window.fetch = async (...args) => {
+        const entry = { url: String(args[0]?.url || args[0]), done: false };
+        window.focusTrace.push(entry);
+        const res = await send(...args);
+        const json = res.json.bind(res);
+        res.json = () => json().finally(() => { entry.done = true; });
+        return res;
+      };
+      const btn = document.querySelector('.agent-card[data-state="pending"] .agent-btn');
+      btn.focus();
+      btn.click();
+    })()`);
+  await until(() => page.evalJs(`(() => {
+      const trace = window.focusTrace;
+      const approval = trace.findIndex((e) => e.url.includes('/approvals/') && e.done);
+      if (approval < 0) return false;
+      const history = trace.findIndex((e, i) => i > approval && e.url.includes('/sessions/s1/messages') && e.done);
+      if (history < 0) return false;
+      const sessions = trace.slice(history + 1).some((e) => e.url.startsWith('/api/chat/sessions?') && e.done);
+      return sessions && !document.querySelector('.live-reply') && document.body.textContent.includes('Approved:')
+        && Boolean(document.querySelector('.agent-card[data-prompt-id="p_r2"][data-state="settled"]'));
+    })()`), "turn 3 finished", 10000);
+  await page.evalJs(`new Promise((resolve) => setTimeout(() => { window.restoreFocusTrace(); resolve(true); }, 0))`);
   const activeClass = await page.evalJs(`document.activeElement?.className || document.activeElement?.id || ''`);
   assert.match(activeClass, /agent-card-status/, "Focus must remain on .agent-card-status after turn completion, got: " + activeClass);
 

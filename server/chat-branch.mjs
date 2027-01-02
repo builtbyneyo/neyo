@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { currentProfile, rememberSessionProfile } from "./profile-scope.mjs";
 import { hermesJson, readSessionMessages } from "./hermes.mjs";
 import { webappConfigured, webappRpc } from "./webapp.mjs";
 import { pendingBranch, setBranchState, upstreamMessageId } from "./branch-state.mjs";
@@ -60,6 +61,7 @@ export async function forkBranch(config, sessionId, requestedMessageId) {
   const title = await uniqueBranchTitle(config, meta.data?.session?.title || meta.data?.title || "Chat");
   const forked = await hermesJson(config, "POST", "/api/sessions/" + encodeURIComponent(sessionId) + "/fork", { title });
   const newId = forked.data?.session?.id || forked.data?.session_id || forked.data?.id;
+  if ((forked.status === 200 || forked.status === 201) && newId) rememberSessionProfile(config, newId, currentProfile());
   if ((forked.status !== 200 && forked.status !== 201) || !newId) {
     return { ok: false, status: forked.status || 502, error: forked.data?.error?.code || "branch_failed" };
   }

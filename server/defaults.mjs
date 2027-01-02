@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { MODEL_ID, hermesJson } from "./hermes.mjs";
+import { currentProfile } from "./profile-scope.mjs";
 import { webappConfigured, webappJson } from "./webapp.mjs";
 
 // Default-model policy:
@@ -9,17 +10,31 @@ import { webappConfigured, webappJson } from "./webapp.mjs";
 // 2. Otherwise Neyo keeps a Neyo-side default in data/neyo-defaults.json applied per chat through Hermes.
 export function createDefaults(dataDir) {
   const file = path.join(dataDir, "neyo-defaults.json");
-  function read() {
+  function load() {
     try {
       const data = JSON.parse(readFileSync(file, "utf8"));
-      return typeof data.model === "string" && MODEL_ID.test(data.model) ? data.model : "";
+      return data && typeof data === "object" ? data : {};
     } catch {
-      return "";
+      return {};
     }
   }
+  function read() {
+    const data = load();
+    const profile = currentProfile();
+    const model = profile === "default" ? data.model : data.profiles?.[profile];
+    return typeof model === "string" && MODEL_ID.test(model) ? model : "";
+  }
   function write(model) {
+    const data = load();
+    const profile = currentProfile();
     mkdirSync(dataDir, { recursive: true });
-    writeFileSync(file, JSON.stringify({ model }) + "\n");
+    if (profile === "default") {
+      const next = data.profiles ? { model, profiles: data.profiles } : { model };
+      writeFileSync(file, JSON.stringify(next) + "\n");
+    } else {
+      data.profiles = { ...(data.profiles || {}), [profile]: model };
+      writeFileSync(file, JSON.stringify(data) + "\n");
+    }
   }
   return { read, write };
 }

@@ -144,6 +144,24 @@ export function forgetProfileKey(profile) {
   keyCache.delete(profile);
 }
 
+export function cachedProfileNames() {
+  return [...keyCache.keys()];
+}
+
+export function forgetDeletedProfile(config, profile, before) {
+  const map = readSessionProfiles(config);
+  const removed = [];
+  for (const [id, owner] of Object.entries(map)) {
+    if (owner === profile && before.get(id) === profile) {
+      delete map[id];
+      removed.push(id);
+    }
+  }
+  if (removed.length) writeFileSync(mapFile(config), JSON.stringify(map));
+  forgetProfileKey(profile);
+  return removed;
+}
+
 export function cachedProfileKeys() {
   return [...keyCache.values()];
 }

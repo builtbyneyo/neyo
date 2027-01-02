@@ -89,6 +89,10 @@ test("QA4 bug 3: copy guard rejects numbered-dup style names and allows copy-mes
     fs.mkdirSync(path.join(scratch, "scripts"), { recursive: true });
     fs.mkdirSync(path.join(scratch, "public"), { recursive: true });
     fs.copyFileSync(path.join(rootDir, "scripts", "guards.mjs"), path.join(scratch, "scripts", "guards.mjs"));
+    fs.copyFileSync(path.join(rootDir, "scripts", "scope-guards.mjs"), path.join(scratch, "scripts", "scope-guards.mjs"));
+    fs.cpSync(path.join(rootDir, "server"), path.join(scratch, "server"), { recursive: true });
+    fs.copyFileSync(path.join(rootDir, "package.json"), path.join(scratch, "package.json"));
+    fs.copyFileSync(path.join(rootDir, "public", "app.js"), path.join(scratch, "public", "app.js"));
     const runGuard = () => {
       try { execFileSync(process.execPath, ["scripts/guards.mjs"], { cwd: scratch, encoding: "utf8" }); return { ok: true }; }
       catch (e) { return { ok: false, out: String(e.stdout || "") }; }

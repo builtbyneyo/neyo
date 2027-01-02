@@ -160,6 +160,7 @@ export function createLiveReply(messagesEl) {
       for (const row of toolRows.values()) {
         if (row.dataset.state !== "running" && !row.dataset.result && row.textContent.includes(name)) {
           row.dataset.result = "true";
+          markMemoryPending(row, content);
           const detail = document.createElement("span");
           detail.className = "tool-result";
           detail.textContent = " " + toolText(content);
@@ -226,6 +227,15 @@ export function addThought(article, reasoning, seconds, customLabel) {
   return details;
 }
 
+function markMemoryPending(row, content) {
+  const text = cleanToolResult(content);
+  if (!text.startsWith("{")) return;
+  try {
+    const result = JSON.parse(text);
+    if (result?.staged === true && result.pending_id) row.dataset.memoryPending = String(result.pending_id);
+  } catch {}
+}
+
 export function addStoredTools(article, steps) {
   if (!steps.length) return;
   const tools = document.createElement("div");
@@ -233,6 +243,7 @@ export function addStoredTools(article, steps) {
   for (const step of steps) {
     const row = document.createElement("div");
     row.className = "tool-step";
+    markMemoryPending(row, step.result);
     const failed = storedToolFailed(step.name, step.result);
     row.dataset.state = failed ? "failed" : "done";
     row.dataset.tool = step.name || "";

@@ -1,3 +1,5 @@
+import { scrollMessagesToEnd } from "./chat.js";
+
 function profileId() {
   return document.documentElement.dataset.bot || "default";
 }
@@ -9,6 +11,7 @@ function cardFor(item, profile) {
   card.dataset.profile = profile;
   card.dataset.state = "pending";
   card.setAttribute("role", "group");
+  card.setAttribute("aria-label", "Save to memory?");
   const title = document.createElement("h3");
   title.className = "agent-card-title";
   title.textContent = "Save to memory?";
@@ -27,8 +30,11 @@ function cardFor(item, profile) {
   approve.textContent = "Approve";
   const error = document.createElement("p");
   error.className = "agent-card-error";
+  error.setAttribute("role", "alert");
   error.hidden = true;
   const resolve = async (action) => {
+    const pressed = action === "approve" ? approve : discard;
+    const hadFocus = card.contains(document.activeElement);
     discard.disabled = true;
     approve.disabled = true;
     error.hidden = true;
@@ -41,12 +47,15 @@ function cardFor(item, profile) {
       status.className = "agent-card-status";
       status.textContent = action === "approve" ? "Saved to memory" : "Discarded";
       card.appendChild(status);
+      status.tabIndex = -1;
+      if (hadFocus && card.isConnected && (!document.activeElement || document.activeElement === document.body || card.contains(document.activeElement))) status.focus({ preventScroll: true });
       document.dispatchEvent(new CustomEvent("neyo:memory-pending"));
     } catch (err) {
       discard.disabled = false;
       approve.disabled = false;
       error.hidden = false;
       error.textContent = err.message;
+      if (hadFocus && card.isConnected && (!document.activeElement || document.activeElement === document.body || card.contains(document.activeElement))) pressed.focus({ preventScroll: true });
     }
   };
   discard.addEventListener("click", () => resolve("discard"));
@@ -54,6 +63,18 @@ function cardFor(item, profile) {
   actions.append(discard, approve);
   card.append(title, body, actions, error);
   return card;
+}
+
+function memoryAnchor(messages, id) {
+  const row = [...messages.querySelectorAll("[data-memory-pending]")].find((el) => el.dataset.memoryPending === id);
+  if (!row) return null;
+  let anchor = row;
+  while (anchor.parentElement && anchor.parentElement !== messages) anchor = anchor.parentElement;
+  for (let next = anchor.nextElementSibling; next; next = next.nextElementSibling) {
+    if (next.classList.contains("message") && next.dataset.role === "user") break;
+    if (next.classList.contains("message")) anchor = next;
+  }
+  return anchor;
 }
 
 async function refreshMemoryCards() {
@@ -68,15 +89,30 @@ async function refreshMemoryCards() {
     items = Array.isArray(data.items) ? data.items : [];
   } catch { return; }
   if (profile !== profileId()) return;
+  const atBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 40;
+  const focused = document.activeElement;
+  const layout = () => [...messages.children].map((el) => el.className + ":" + (el.dataset.pendingId || "")).join("|");
+  const beforeLayout = layout();
   const ids = new Set(items.map((item) => item.id));
   for (const card of [...messages.querySelectorAll(".memory-write-card")]) {
     if (card.dataset.profile !== profile) { card.remove(); continue; }
     if (!ids.has(card.dataset.pendingId) && card.dataset.state === "pending") card.remove();
   }
   for (const item of items) {
-    if (messages.querySelector('.memory-write-card[data-pending-id="' + CSS.escape(item.id) + '"]')) continue;
-    messages.appendChild(cardFor(item, profile));
+    if (!messages.querySelector('.memory-write-card[data-pending-id="' + CSS.escape(item.id) + '"]')) messages.appendChild(cardFor(item, profile));
   }
+  const groups = new Map();
+  for (const card of [...messages.querySelectorAll(".memory-write-card")]) {
+    const anchor = memoryAnchor(messages, card.dataset.pendingId);
+    if (!anchor) continue;
+    const previous = groups.get(anchor) || anchor;
+    if (previous.nextElementSibling !== card) previous.after(card);
+    groups.set(anchor, card);
+  }
+  if (focused?.isConnected && focused !== document.body && document.activeElement !== focused && focused.matches?.(".memory-write-card *")) {
+    focused.focus({ preventScroll: true });
+  }
+  if (atBottom && beforeLayout !== layout()) scrollMessagesToEnd();
 }
 
 export function initMemoryCards() {

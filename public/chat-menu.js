@@ -171,7 +171,7 @@ export function openSessionMenu({ session, trigger, onAction, items: customItems
   };
 }
 
-function runDialog({ title, description, inputValue, confirmLabel, danger, trigger, validate }) {
+export function runDialog({ title, description, inputValue, inputLabel, confirmLabel, danger, trigger, validate, onSubmit }) {
   return new Promise((resolve) => {
     if (!backdropEl || !dialogEl) return resolve(null);
     titleEl.textContent = title;
@@ -180,15 +180,24 @@ function runDialog({ title, description, inputValue, confirmLabel, danger, trigg
     const hasInput = typeof inputValue === "string";
     inputEl.hidden = !hasInput;
     inputEl.value = hasInput ? inputValue : "";
+    inputEl.placeholder = inputLabel || "";
+    inputEl.readOnly = false;
+    if (inputLabel || hasInput) inputEl.setAttribute("aria-label", inputLabel || title || "Title");
+    else inputEl.removeAttribute("aria-label");
     errEl.hidden = true;
     errEl.textContent = "";
     confirmBtn.textContent = confirmLabel || "Confirm";
+    confirmBtn.disabled = false;
+    cancelBtn.textContent = "Cancel";
     confirmBtn.classList.toggle("danger-btn", Boolean(danger));
     backdropEl.hidden = false;
+    let busy = false;
 
-    const focusables = () => [...dialogEl.querySelectorAll("input:not([hidden]), button:not([hidden])")];
+    const focusables = () => [...dialogEl.querySelectorAll("input:not([hidden]):not(:disabled), button:not([hidden]):not(:disabled)")];
     const finish = (result) => {
       backdropEl.hidden = true;
+      confirmBtn.disabled = false;
+      inputEl.readOnly = false;
       cancelBtn.removeEventListener("click", onCancel);
       confirmBtn.removeEventListener("click", onConfirm);
       backdropEl.removeEventListener("click", onBackdrop);
@@ -196,32 +205,49 @@ function runDialog({ title, description, inputValue, confirmLabel, danger, trigg
       if (trigger && trigger.isConnected) trigger.focus();
       resolve(result);
     };
-    const onCancel = () => finish(null);
-    const onBackdrop = (e) => { if (e.target === backdropEl) finish(null); };
-    const onConfirm = () => {
-      if (hasInput) {
-        const val = inputEl.value.trim();
-        const err = validate ? validate(val) : (!val ? "Please enter a title." : "");
-        if (err) {
-          errEl.textContent = err;
-          errEl.hidden = false;
-          inputEl.focus();
-          return;
-        }
-        return finish(val);
-      }
-      finish(true);
+    const onCancel = () => { if (!busy) finish(null); };
+    const onBackdrop = (e) => { if (e.target === backdropEl) onCancel(); };
+    const showError = (message) => {
+      errEl.textContent = message;
+      errEl.hidden = false;
+      if (hasInput) inputEl.focus();
     };
-    registerOverlay("chat-dialog", backdropEl, () => finish(null));
+    const onConfirm = async () => {
+      if (busy) return;
+      const val = hasInput ? inputEl.value.trim() : true;
+      if (hasInput) {
+        const err = validate ? validate(val) : (!val ? "Please enter a title." : "");
+        if (err) return showError(err);
+      }
+      if (!onSubmit) return finish(val);
+      busy = true;
+      confirmBtn.disabled = true;
+      inputEl.readOnly = true;
+      errEl.hidden = true;
+      errEl.textContent = "";
+      try {
+        await onSubmit(val);
+      } catch (error) {
+        busy = false;
+        confirmBtn.disabled = false;
+        inputEl.readOnly = false;
+        showError(error?.message || "Could not save.");
+        return;
+      }
+      busy = false;
+      finish(val);
+    };
+    registerOverlay("chat-dialog", backdropEl, onCancel);
     const onKeyDown = (e) => {
-      if (e.key === "Escape") { e.preventDefault(); return finish(null); }
+      if (e.key === "Escape") { e.preventDefault(); return onCancel(); }
       if (e.key === "Enter" && hasInput && document.activeElement === inputEl) { e.preventDefault(); return onConfirm(); }
       if (e.key === "Tab") {
         const list = focusables();
         if (!list.length) return;
         const first = list[0];
         const last = list[list.length - 1];
-        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        if (!list.includes(document.activeElement)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+        else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
       }
     };

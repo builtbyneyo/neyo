@@ -1,4 +1,5 @@
 import { readWebappToken } from "./webapp.mjs";
+import { currentProfile } from "./profile-scope.mjs";
 
 export async function uploadToHermesWebapp(config, name, mime, buf) {
   const token = readWebappToken(config);
@@ -6,7 +7,7 @@ export async function uploadToHermesWebapp(config, name, mime, buf) {
   try {
     const form = new FormData();
     form.append("file", new Blob([buf], { type: mime }), name);
-    const res = await fetch(config.hermesWebappUrl + "/api/chat/file-upload", {
+    const res = await fetch(config.hermesWebappUrl + "/api/chat/file-upload" + (currentProfile() !== "default" ? "?profile=" + encodeURIComponent(currentProfile()) : ""), {
       method: "POST",
       headers: { "X-Hermes-Session-Token": token },
       body: form,

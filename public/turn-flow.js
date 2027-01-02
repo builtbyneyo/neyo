@@ -2,7 +2,10 @@ import { newTurnId, readDraft, readEvents, readPending, writeDraft, writePending
 import { scrollMessagesToEnd, setChatTitle } from "./chat.js";
 import { renderSentAttachments } from "./attachments.js";
 import { selectedModel } from "./model-picker.js";
-import { consumeRecentCardFocus } from "./agent-cards.js";
+import { consumeRecentCardFocus, prepareCompletionFocus } from "./agent-cards.js";
+import { clearPending, learnSession, movePending, originOf } from "./turn-storage.js";
+import { currentBot, newChatKey } from "./bot-scope.js";
+import { noteSessionBot } from "./bots.js";
 
 async function fetchJson(url) {
   const response = await fetch(url);
@@ -10,17 +13,8 @@ async function fetchJson(url) {
   return response.json().catch(() => null);
 }
 
-// Moves the pending marker from "new" to the session Hermes created, so a reload of that chat finds it.
-function movePending(turn) {
-  if (!turn.sessionId) return;
-  const pending = readPending("new");
-  if (pending?.turnId === turn.turnId) {
-    writePending("new", null);
-    writePending(turn.sessionId, pending);
-  }
-}
-
 export function createTurnFlow(ctx) {
+  let localSendSeq = 0;
   async function followTurn(turnId, after, token, turn = null) {
     const response = await fetch("/api/chat/events?turnId=" + encodeURIComponent(turnId) + "&after=" + after);
     if (!response.ok) throw new Error("Could not follow the response");
@@ -37,6 +31,7 @@ export function createTurnFlow(ctx) {
       }
       if (event === "neyo.error") { failure = data; return; }
       if (event === "neyo.end") { end = data; return; }
+      if ((event === "neyo.turn" || event === "neyo.session") && turn) learnSession(turn, data.sessionId);
       if (token !== ctx.viewToken) return;
       if (id) lastSeq = id;
       if (event === "neyo.turn") {
@@ -49,10 +44,12 @@ export function createTurnFlow(ctx) {
       if (event === "neyo.session") {
         const learned = !ctx.currentSessionId && Boolean(data.sessionId);
         if (!ctx.currentSessionId) ctx.currentSessionId = data.sessionId;
-        if (ctx.activeTurn) {
-          ctx.activeTurn.sessionId = data.sessionId;
-          movePending(ctx.activeTurn);
+        const active = turn || ctx.activeTurn;
+        if (active) {
+          active.sessionId = data.sessionId;
+          movePending(active);
         }
+        if (data.sessionId && active?.profile && active.profile !== currentBot()) noteSessionBot(active.profile);
         if (learned) ctx.loadSessions?.().catch?.(() => {});
         return;
       }
@@ -70,7 +67,7 @@ export function createTurnFlow(ctx) {
       ctx.replies.drop();
       if (ctx.inputEl && !ctx.inputEl.value) ctx.inputEl.value = turn.message;
       ctx.shell?.growInput?.();
-      writeDraft(ctx.draftKey(), turn.message);
+      writeDraft(turn.sessionId || originOf(turn), turn.message);
       ctx.showRecovery(result.failure.message || "The message was not sent.", { retry: true });
       ctx.setStreaming(false);
       ctx.activeTurn = null;
@@ -79,33 +76,25 @@ export function createTurnFlow(ctx) {
     ctx.replies.finish(null, stopped);
     ctx.setStreaming(false);
     ctx.activeTurn = null;
-    writePending(ctx.currentSessionId || turn.sessionId || "new", null);
-    writePending("new", null);
+    clearPending(turn, [ctx.currentSessionId]);
     if (status === "interrupted" || result.failure || !result.end) {
       ctx.showRecovery(result.failure?.message || "The connection was interrupted before the response finished.", { retry: false, discard: true });
     }
-    const focusedStatus = document.activeElement?.closest?.(".agent-card-status");
-    const recentCardId = consumeRecentCardFocus();
-    const focusedCardId = focusedStatus?.closest?.(".agent-card")?.dataset?.promptId || recentCardId;
-    const keepStatusFocus = Boolean(focusedStatus || recentCardId);
+    const restoreFocus = await prepareCompletionFocus(ctx, turn);
+    if (token !== ctx.viewToken) { consumeRecentCardFocus(); return; }
     if (ctx.currentSessionId) {
       try { await ctx.loadHistory(ctx.currentSessionId); } catch {}
-      if (token !== ctx.viewToken) return;
+      if (token !== ctx.viewToken) { consumeRecentCardFocus(); return; }
       await ctx.refreshUsage(ctx.currentSessionId);
     }
     await ctx.loadSessions();
-    if (token !== ctx.viewToken) return;
-    if (keepStatusFocus) {
-      const sel = focusedCardId ? '.agent-card[data-prompt-id="' + CSS.escape(focusedCardId) + '"] .agent-card-status' : ".agent-card-status";
-      const target = ctx.messagesEl?.querySelector?.(sel);
-      if (target) { target.focus({ preventScroll: true }); return; }
-    }
-    if (ctx.inputEl && !turn.spoken) ctx.inputEl.focus();
+    if (token !== ctx.viewToken) { consumeRecentCardFocus(); return; }
+    restoreFocus();
   }
 
   function restoreElsewhere(turn) {
-    const origin = turn.sessionId || "new";
-    const back = Boolean(turn.sessionId && ctx.currentSessionId === turn.sessionId);
+    const origin = turn.sessionId || originOf(turn);
+    const back = ctx.draftKey() === origin;
     const existing = back ? (ctx.inputEl?.value || "") : readDraft(origin);
     const draft = !existing || existing === turn.message || !turn.message ? (existing || turn.message) : [turn.message, existing].join(String.fromCharCode(10));
     writeDraft(origin, draft);
@@ -116,14 +105,17 @@ export function createTurnFlow(ctx) {
     ctx.attachments?.restore(turn.attachments, origin, back);
   }
   async function sendTurn(turn) {
+    turn.profile ||= currentBot();
+    turn.originKey ||= ctx.draftKey();
     const token = ctx.viewToken;
     ctx.activeTurn = turn;
+    localSendSeq++;
     ctx.setStreaming(true);
     ctx.showRecovery("");
     ctx.showError("");
     if (ctx.chatEl) ctx.chatEl.dataset.mode = "thread";
     ctx.replies.start();
-    writePending(turn.sessionId || "new", { turnId: turn.turnId, message: turn.message, sessionId: turn.sessionId });
+    writePending(turn.sessionId || turn.originKey, { turnId: turn.turnId, message: turn.message, sessionId: turn.sessionId, profile: turn.profile, originKey: turn.originKey });
     let response;
     try {
       response = await fetch("/api/chat", {
@@ -132,7 +124,7 @@ export function createTurnFlow(ctx) {
         body: JSON.stringify({
           turnId: turn.turnId,
           sessionId: turn.sessionId || undefined,
-          profile: !turn.sessionId && document.documentElement.dataset.bot && document.documentElement.dataset.bot !== "default" ? document.documentElement.dataset.bot : undefined,
+          profile: !turn.sessionId && turn.profile !== "default" ? turn.profile : undefined,
           message: turn.message,
           attachmentIds: turn.attachmentIds?.length ? turn.attachmentIds : undefined,
           draftScope: !turn.sessionId && turn.draftScope ? turn.draftScope : undefined,
@@ -172,8 +164,8 @@ export function createTurnFlow(ctx) {
       if (ctx.inputEl) ctx.inputEl.value = "";
       ctx.shell?.growInput?.();
       writeDraft(ctx.draftKey(), "");
-    } else if (readDraft(turn.sessionId || "new") === turn.message) {
-      writeDraft(turn.sessionId || "new", "");
+    } else if (readDraft(turn.originKey) === turn.message) {
+      writeDraft(turn.originKey, "");
     }
     let result;
     try {
@@ -183,8 +175,10 @@ export function createTurnFlow(ctx) {
     }
     if (token !== ctx.viewToken) {
       if (result.failure?.stored === false) restoreElsewhere({ ...turn, sessionId: turn.sessionId || result.end?.sessionId || null });
+      if (result.end && result.failure?.stored !== false) clearPending(turn);
       return;
     }
+    if (result.end?.sessionId) learnSession(turn, result.end.sessionId);
     for (let attempt = 0; attempt < (turn.spoken ? 1 : 30) && !result.end; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       if (token !== ctx.viewToken) return;
@@ -199,7 +193,7 @@ export function createTurnFlow(ctx) {
   }
   async function sendSpoken(text) {
     const token = ctx.viewToken;
-    const originalKey = ctx.currentSessionId || "new";
+    const originalKey = ctx.draftKey();
     const typed = ctx.inputEl?.value || "";
     const keep = (draft) => {
       const value = [typed, draft].filter(Boolean).join(String.fromCharCode(10));
@@ -215,7 +209,7 @@ export function createTurnFlow(ctx) {
       keep(text);
       return { ok: false };
     }
-    const turn = { turnId: newTurnId(), message: text, sessionId: ctx.currentSessionId, attachmentIds: [], attachments: [], spoken: true, replyText: "", result: null };
+    const turn = { turnId: newTurnId(), message: text, sessionId: ctx.currentSessionId, profile: currentBot(), originKey: originalKey, attachmentIds: [], attachments: [], spoken: true, replyText: "", result: null };
     if (!ctx.currentSessionId) setChatTitle(text.slice(0, 60));
     const article = document.createElement("article");
     article.className = "message";
@@ -264,6 +258,8 @@ export function createTurnFlow(ctx) {
     const draftScope = ctx.attachments?.getDraftScope?.() || "";
     const turn = {
       turnId: reuse || newTurnId(),
+      profile: currentBot(),
+      originKey: ctx.draftKey(),
       message: text,
       sessionId: ctx.currentSessionId,
       attachmentIds: sentAtts.map((a) => a.id),
@@ -295,15 +291,18 @@ export function createTurnFlow(ctx) {
   }
   async function resumeTurn(id, token) {
     let info;
+    const sendSeq = localSendSeq;
     try { info = await fetchJson("/api/chat/turn?sessionId=" + encodeURIComponent(id)); } catch { return; }
     const turn = info?.turn;
+    // A turn already started in this view owns its live reply; never attach a second follower.
     if (!turn || token !== ctx.viewToken) return;
+    if (sendSeq !== localSendSeq || ctx.activeTurn) return;
     if (turn.status === "running") {
-      ctx.activeTurn = { turnId: turn.turnId, message: turn.message, sessionId: id };
+      ctx.activeTurn = { turnId: turn.turnId, message: turn.message, sessionId: id, profile: currentBot(), originKey: newChatKey() };
       ctx.setStreaming(true);
       ctx.replies.start();
       let result = { end: null, failure: null, lastSeq: 0 };
-      try { result = await followTurn(turn.turnId, 0, token); } catch {}
+      try { result = await followTurn(turn.turnId, 0, token, ctx.activeTurn); } catch {}
       if (token !== ctx.viewToken) return;
       await finishTurn(result, ctx.activeTurn || { sessionId: id }, token);
       return;
@@ -314,11 +313,13 @@ export function createTurnFlow(ctx) {
   }
   async function retryRecovery() {
     const key = ctx.draftKey();
-    const pending = readPending(key) || readPending("new");
+    const pending = readPending(key);
+    const token = ctx.viewToken;
     ctx.showRecovery("");
     if (pending?.turnId) {
       let info = null;
       try { info = await fetchJson("/api/chat/turn?turnId=" + encodeURIComponent(pending.turnId)); } catch {}
+      if (token !== ctx.viewToken) return;
       if (info?.turn) {
         const turn = info.turn;
         if (turn.sessionId && !ctx.currentSessionId) ctx.currentSessionId = turn.sessionId;
@@ -332,17 +333,18 @@ export function createTurnFlow(ctx) {
         ctx.showRecovery("Hermes did not finish this response. Your message was not sent again.", { retry: false, discard: true });
         return;
       }
-      writePending(key, null);
-      writePending("new", null);
+      clearPending({ ...pending, originKey: pending.originKey || key });
       const sid = pending.sessionId || ctx.currentSessionId;
-      if (sid && await storedLast(sid, pending.message)) {
+      const last = sid ? await storedLast(sid, pending.message) : false;
+      if (token !== ctx.viewToken) return;
+      if (sid && last) {
         ctx.currentSessionId = sid;
         await ctx.loadHistory(sid).catch(() => {});
         return;
       }
       ctx.retryTurnId = pending.turnId;
     }
-    const text = (ctx.inputEl?.value || readDraft(key) || pending?.message || readDraft("new")).trim();
+    const text = (ctx.inputEl?.value || readDraft(key) || pending?.message || "").trim();
     if (!text) return;
     if (ctx.inputEl) ctx.inputEl.value = text;
     await handleSubmit();
@@ -360,20 +362,23 @@ export function createTurnFlow(ctx) {
       return;
     }
     if (info?.turn && (info.turn.status === "completed" || info.turn.status === "cancelled")) {
-      writePending(key, null);
-      writePending("new", null);
+      clearPending({ ...pending, originKey: pending.originKey || key });
       return;
     }
     ctx.showRecovery("The last response was interrupted before it finished.", { retry: true, discard: true });
   }
   async function discardRecovery() {
-    if (ctx.currentSessionId) {
-      try { await fetch("/api/chat/sessions/" + encodeURIComponent(ctx.currentSessionId) + "/turn", { method: "DELETE" }); } catch {}
-      writePending(ctx.currentSessionId, null);
-      try { await ctx.loadHistory(ctx.currentSessionId); } catch {}
-    }
-    writePending("new", null);
-    ctx.showRecovery("");
+    const key = ctx.draftKey();
+    const token = ctx.viewToken;
+    const pending = readPending(key);
+    const sid = ctx.currentSessionId;
+    if (sid) {
+      try { await fetch("/api/chat/sessions/" + encodeURIComponent(sid) + "/turn", { method: "DELETE" }); } catch {}
+      if (pending) clearPending({ ...pending, originKey: pending.originKey || key }, [sid]);
+      else writePending(sid, null);
+      if (token === ctx.viewToken) { try { await ctx.loadHistory(sid); } catch {} }
+    } else writePending(key, null);
+    if (token === ctx.viewToken) ctx.showRecovery("");
   }
   async function stopResponse() {
     const turnId = ctx.activeTurn?.turnId;
@@ -389,5 +394,5 @@ export function createTurnFlow(ctx) {
     }
   }
 
-  return { handleSubmit, sendSpoken, resumeTurn, retryRecovery, discardRecovery, stopResponse, recoverPending };
+  return { sendCount: () => localSendSeq, handleSubmit, sendSpoken, resumeTurn, retryRecovery, discardRecovery, stopResponse, recoverPending };
 }

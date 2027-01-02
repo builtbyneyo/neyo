@@ -1,3 +1,4 @@
+import "./bot-scope.js";
 import { initBots, loadBots, activeBotId } from "./bots.js";
 import { initMemorySettings } from "./memory-settings.js";
 import { openBotSettings } from "./bot-settings.js";
@@ -382,10 +383,11 @@ initChat();
 initSidebar(() => chatList.render());
 initBots({
   openSession: (id) => selectSession(id),
-  newChat: () => startNewChat(),
+  newChat: () => startNewChat(), view: () => viewToken + ':' + flow.sendCount(),
   reloadChats: () => chatList.load(),
   openBotSettings,
   saveDraft,
+  restoreDraft,
 });
 initMemorySettings();
 initMemoryCards();

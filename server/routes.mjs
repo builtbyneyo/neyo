@@ -2,6 +2,7 @@ import { profileForSession, rememberSessionProfile, setRequestProfile, validProf
 import { EFFORTS, MODEL_ID, SESSION_ID, TURN_ID, hermesJson, hermesStatus } from "./hermes.mjs";
 import { hermesDefaultModel, knownModels, setDefaultModel } from "./defaults.mjs";
 import { handleChatRoutes } from "./chat-routes.mjs";
+import { turnProfile } from "./request-scope.mjs";
 import { handleAgentControlRoutes } from "./agent-controls.mjs";
 import { handleSpeechRoutes } from "./speech-routes.mjs";
 import { handleAttachRoutes } from "./attach-routes.mjs";
@@ -58,7 +59,7 @@ function validateChat(body) {
 }
 
 function query(url, allowed) {
-  for (const key of url.searchParams.keys()) if (!allowed.includes(key)) return null;
+  for (const key of url.searchParams.keys()) if (!allowed.includes(key) && key !== "profile") return null;
   return url.searchParams;
 }
 
@@ -85,6 +86,8 @@ export async function handleApi(req, res, config, store, url) {
     if (body.error) return json(res, body.error, { error: body.error === 413 ? "body_too_large" : "invalid_body" }), true;
     const problem = validateChat(body.value);
     if (problem) return json(res, 400, { error: problem }), true;
+    if (body.value.sessionId) setRequestProfile(profileForSession(config, body.value.sessionId));
+    else if (validProfile(body.value.profile)) setRequestProfile(body.value.profile);
     if (!store.preStarting) store.preStarting = new Map();
     let releaseChatStart = () => {};
     const chatStartGate = new Promise((resolve) => { releaseChatStart = resolve; });
@@ -101,9 +104,16 @@ export async function handleApi(req, res, config, store, url) {
     if (!resolved.ok) return json(res, resolved.status, { error: resolved.error, message: resolved.message }), true;
     if (carried.length) store.attachments.consumeRewound(body.value.sessionId);
     store.attachments?.reserve(attIds);
-    const requested = typeof body.value.profile === "string" ? body.value.profile : "";
-    if (body.value.sessionId) setRequestProfile(profileForSession(config, body.value.sessionId));
-    else if (requested === "default" || validProfile(requested)) setRequestProfile(requested);
+    const requested = typeof body.value.profile === "string" && body.value.profile ? body.value.profile : (url.searchParams.get("profile") || "");
+    if (body.value.sessionId) {
+      const owner = profileForSession(config, body.value.sessionId);
+      if (requested && requested !== owner) {
+        store.attachments?.release(attIds);
+        if (carried.length) store.attachments.restoreRewound(body.value.sessionId, carried);
+        return json(res, 409, { error: "profile_mismatch" }), true;
+      }
+      setRequestProfile(owner);
+    } else if (requested === "default" || validProfile(requested)) setRequestProfile(requested);
     const input = { ...body.value, message: body.value.message.trim(), sessionId: body.value.sessionId || null, model: body.value.model || "", attachmentIds: attIds, attachments: resolved.items };
     let result;
     try {
@@ -133,6 +143,9 @@ export async function handleApi(req, res, config, store, url) {
     if (store.starting?.has(body.value.turnId)) await store.starting.get(body.value.turnId);
     const turn = store.turns.get(body.value.turnId);
     if (!turn) return json(res, 404, { error: "turn_not_found" }), true;
+    const requested = url.searchParams.get("profile");
+    if (requested && requested !== turnProfile(config, turn)) return json(res, 409, { error: "profile_mismatch" }), true;
+    setRequestProfile(turnProfile(config, turn));
     if (turn.done) return json(res, 200, { status: turn.status, runId: turn.runId }), true;
     const result = await stopTurn(config, turn);
     json(res, result.status, result.body);

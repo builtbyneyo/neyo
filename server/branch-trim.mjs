@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { currentProfile, rememberSessionProfile } from "./profile-scope.mjs";
 import { hermesJson } from "./hermes.mjs";
 import { webappConfigured, webappJson, webappRpc } from "./webapp.mjs";
 import { pendingBranch, rowsOf, setBranchState } from "./branch-state.mjs";
@@ -70,6 +71,7 @@ async function apply(config, sessionId) {
   }
 
   const replacement = "api_branch_" + randomUUID().replaceAll("-", "");
+  rememberSessionProfile(config, replacement, currentProfile());
   const title = meta.title ?? null;
   const preparing = { ...pending, preparing: replacement, title };
   setBranchState(config, sessionId, preparing);

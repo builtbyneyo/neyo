@@ -1,4 +1,5 @@
 import { registerOverlay } from "./overlay-stack.js";
+import { botUrl, currentBot } from "./bot-scope.js";
 import { closeSessionMenu, showToast } from "./chat-menu.js";
 
 export function createChatSearch(opts) {
@@ -41,9 +42,10 @@ export function createChatSearch(opts) {
       onRender();
       return;
     }
+    const bot = currentBot();
     try {
-      const data = await fetchJson("/api/chat/search?q=" + encodeURIComponent(trimmed));
-      if (mySeq !== reqSeq || !isOpen()) return;
+      const data = await fetchJson(botUrl("/api/chat/search?q=" + encodeURIComponent(trimmed), bot));
+      if (mySeq !== reqSeq || !isOpen() || bot !== currentBot()) return;
       const rows = Array.isArray(data?.results) ? data.results : [];
       results = rows.map((r) => ({
         id: String(r.session_id || r.id || ""),
@@ -56,7 +58,7 @@ export function createChatSearch(opts) {
       })).filter((r) => r.id);
       onRender();
     } catch (err) {
-      if (mySeq !== reqSeq || !isOpen()) return;
+      if (mySeq !== reqSeq || !isOpen() || bot !== currentBot()) return;
       showToast("Search failed: " + err.message);
     }
   }
@@ -118,6 +120,12 @@ export function createChatSearch(opts) {
       closeSessionMenu(false);
       onRender();
     });
+  });
+
+  document.addEventListener?.("neyo:bot", () => {
+    clearTimeout(timer);
+    reqSeq++;
+    results = null;
   });
 
   return {

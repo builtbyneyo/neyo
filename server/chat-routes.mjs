@@ -2,8 +2,8 @@ import { forgetSettledSessions } from "./settled-store.mjs";
 import { currentProfile, profileForSession, rememberSessionProfile, runWithProfileStore, setRequestProfile, validProfile } from "./profile-scope.mjs";
 import { listProfileSessions } from "./bots.mjs";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { readHidden, writeHidden } from "./hidden-chats.mjs";
+import { belongsToCurrent } from "./request-scope.mjs";
 import {SESSION_ID, hermesJson, readSessionMessages } from "./hermes.mjs";
 import { fallbackSearch, forkBranch, mutateSession } from "./chat-branch.mjs";
 import { resolveUnknownExecutions, webappConfigured, webappJson, webappRpc } from "./webapp.mjs";
@@ -41,17 +41,6 @@ function stripExport(value) {
   return out;
 }
 
-
-function hiddenFile(config) {
-  return path.join(config.dataDir || "data", "neyo-hidden.json");
-}
-function readHidden(config) {
-  try { return JSON.parse(readFileSync(hiddenFile(config), "utf8")); } catch { return {}; }
-}
-function writeHidden(config, map) {
-  mkdirSync(path.dirname(hiddenFile(config)), { recursive: true });
-  writeFileSync(hiddenFile(config), JSON.stringify(map));
-}
 
 function sessionRows(data) {
   if (Array.isArray(data?.sessions)) return data.sessions;
@@ -96,6 +85,7 @@ async function listAllSessions(config) {
   }
   const hiddenMap = readHidden(config);
   for (const [hid, saved] of Object.entries(hiddenMap)) {
+    if (profileForSession(config, hid) !== currentProfile()) continue;
     if (merged.has(hid)) {
       merged.get(hid).hidden = true;
       continue;
@@ -155,13 +145,16 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
 
   if (p === "/api/chat/search") {
     if (req.method !== "GET") return json(res, 405, { error: "method_not_allowed" }), true;
-    if (!query(url, ["q"])) return json(res, 400, { error: "invalid_query" }), true;
+    if (!query(url, ["q", "profile"])) return json(res, 400, { error: "invalid_query" }), true;
     const q = (url.searchParams.get("q") || "").trim();
     if (!q) return json(res, 200, { results: [] }), true;
     if (q.length > 200) return json(res, 400, { error: "query_too_long" }), true;
     if (webappConfigured(config)) {
       const r = await webappJson(config, "GET", "/api/sessions/search?q=" + encodeURIComponent(q));
       if (r.status === 200 && r.data) {
+        for (const k of ["results", "sessions", "data"]) {
+          if (Array.isArray(r.data[k])) r.data[k] = r.data[k].filter((row) => row && belongsToCurrent(config, row));
+        }
         const pending = Object.entries(readBranches(config)).filter(([, s]) => !s.replacement).map(([id]) => id);
         if (pending.length) {
           const local = await fallbackSearch(config, q, SESSION_ID);
@@ -184,7 +177,7 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
   if (p === "/api/chat/sessions") {
     if (req.method === "GET") {
       if (!query(url, ["limit", "profile"])) return json(res, 400, { error: "invalid_query" }), true;
-      const profile = url.searchParams.get("profile") || "default";
+      const profile = currentProfile();
       if (profile !== "default") {
         if (!validProfile(profile)) return json(res, 400, { error: "invalid_profile" }), true;
         const scoped = await listProfileSessions(config, profile);
@@ -194,11 +187,11 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
       return json(res, r.status, r.data ?? { error: "hermes_error" }), true;
     }
     if (req.method === "POST") {
-      if (!query(url, [])) return json(res, 400, { error: "invalid_query" }), true;
+      if (!query(url, ["profile"])) return json(res, 400, { error: "invalid_query" }), true;
       const body = await readJson(req, 4096);
       if (body.error) return json(res, body.error, { error: "invalid_body" }), true;
       if (!onlyKeys(body.value, ["title", "profile"])) return json(res, 400, { error: "invalid_body" }), true;
-      const profile = typeof body.value.profile === "string" && body.value.profile ? body.value.profile : "default";
+      const profile = typeof body.value.profile === "string" && body.value.profile ? body.value.profile : currentProfile();
       if (profile !== "default" && !validProfile(profile)) return json(res, 400, { error: "invalid_profile" }), true;
       setRequestProfile(profile);
       const title = typeof body.value.title === "string" ? body.value.title.trim().slice(0, 200) : "";
@@ -212,27 +205,27 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
 
   if (p === "/api/chat/sessions/empty/count") {
     if (req.method !== "GET") return json(res, 405, { error: "method_not_allowed" }), true;
-    if (!query(url, ["exclude"])) return json(res, 400, { error: "invalid_query" }), true;
+    if (!query(url, ["exclude", "profile"])) return json(res, 400, { error: "invalid_query" }), true;
     const exclude = url.searchParams.get("exclude") || "";
     const list = await hermesJson(config, "GET", "/api/sessions?limit=200");
     if (list.status !== 200) return json(res, list.status, list.data ?? { error: "hermes_error" }), true;
     const sessions = Array.isArray(list.data?.data) ? list.data.data : Array.isArray(list.data?.sessions) ? list.data.sessions : [];
     const count = sessions.filter((s) => {
       const id = String(s.session_id || s.id || "");
-      return id && id !== exclude && Number(s.message_count || 0) === 0 && !store?.bySession?.has(id);
+      return id && id !== exclude && Number(s.message_count || 0) === 0 && !store?.bySession?.has(id) && belongsToCurrent(config, s);
     }).length;
     return json(res, 200, { count }), true;
   }
 
   if (p === "/api/chat/sessions/empty") {
     if (req.method !== "DELETE") return json(res, 405, { error: "method_not_allowed" }), true;
-    if (!query(url, ["exclude"])) return json(res, 400, { error: "invalid_query" }), true;
+    if (!query(url, ["exclude", "profile"])) return json(res, 400, { error: "invalid_query" }), true;
     const exclude = url.searchParams.get("exclude") || "";
     const list = await hermesJson(config, "GET", "/api/sessions?limit=200");
     if (list.status !== 200) return json(res, list.status, list.data ?? { error: "hermes_error" }), true;
     const empty = (Array.isArray(list.data?.data) ? list.data.data : Array.isArray(list.data?.sessions) ? list.data.sessions : []).filter((s) => {
       const id = String(s.session_id || s.id || "");
-      return id && id !== exclude && Number(s.message_count || 0) === 0 && !store?.bySession?.has(id);
+      return id && id !== exclude && Number(s.message_count || 0) === 0 && !store?.bySession?.has(id) && belongsToCurrent(config, s);
     });
     let deleted = 0;
     for (const s of empty) {
@@ -259,6 +252,9 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
     const ids = [...new Set(body.value.session_ids.map(String))];
     if (ids.length > 200 || ids.some((id) => !SESSION_ID.test(id))) {
       return json(res, 400, { error: "invalid_session_ids" }), true;
+    }
+    if (url.searchParams.has("profile") && ids.some((id) => profileForSession(config, id) !== currentProfile())) {
+      return json(res, 409, { error: "profile_mismatch" }), true;
     }
     const hasNamedProfiles = ids.some((id) => profileForSession(config, id) !== "default");
     if (webappConfigured(config) && !hasNamedProfiles) {

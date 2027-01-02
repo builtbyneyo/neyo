@@ -1,4 +1,5 @@
 import { MAX_PENDING_PER_CLIENT, MAX_UPLOAD_BYTES, validAttachmentId, validScope } from "./attachments.mjs";
+import { currentProfile, profileForSession, setRequestProfile } from "./profile-scope.mjs";
 
 const FRAMING_ALLOWANCE = 64 * 1024;
 
@@ -123,6 +124,11 @@ export async function handleAttachRoutes(req, res, config, store, url, helpers) 
       bytes = raw.buffer;
     }
 
+    const owner = profileForSession(config, scope);
+    if (owner !== "default") {
+      if (url.searchParams.has("profile") && currentProfile() !== owner) return json(res, 409, { error: "profile_mismatch" }), true;
+      setRequestProfile(owner);
+    }
     const result = await store.attachments.stage(config, { scope, filename, mime, bytes, client });
     if (result.error) return json(res, result.status, { error: result.error, message: result.message }), true;
     json(res, 201, { attachment: result.attachment });

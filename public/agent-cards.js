@@ -1,10 +1,57 @@
 let cardSeq = 0;
 let lastCardFocus = null;
-export function consumeRecentCardFocus(maxAgeMs = 4000) {
+export function consumeRecentCardFocus() {
   const cur = lastCardFocus;
   lastCardFocus = null;
-  if (!cur || Date.now() - cur.at > maxAgeMs) return "";
-  return cur.promptId || "";
+  return cur?.promptId || "";
+}
+export function pendingCardFocus() {
+  return lastCardFocus?.promptId || "";
+}
+if (typeof document !== "undefined") {
+  // Keep the focus intent until the user moves focus, regardless of how long the turn takes.
+  document.addEventListener("focusin", (event) => {
+    if (!lastCardFocus) return;
+    const card = event.target?.closest?.(".agent-card");
+    if (card?.dataset?.promptId !== String(lastCardFocus.promptId)) lastCardFocus = null;
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!lastCardFocus) return;
+    const card = event.target?.closest?.(".agent-card");
+    if (card?.dataset?.promptId !== String(lastCardFocus.promptId)) lastCardFocus = null;
+  }, true);
+}
+
+const submissions = new Set();
+function trackedSubmission(control, card, send) {
+  return (...args) => {
+    const entry = { card, sessionId: String(control.sessionId || "") };
+    entry.promise = send(...args).finally(() => {
+      submissions.delete(entry);
+      delete card.dataset.resolving;
+    });
+    submissions.add(entry);
+    return entry.promise;
+  };
+}
+
+export async function prepareCompletionFocus(ctx, turn) {
+  const current = [ctx.currentSessionId, turn.sessionId].filter(Boolean).map(String);
+  const own = () => [...submissions].filter((entry) => current.includes(entry.sessionId) || ctx.messagesEl?.contains(entry.card));
+  while (own().length) await Promise.allSettled(own().map((entry) => entry.promise));
+  const focusedStatus = document.activeElement?.closest?.(".agent-card-status");
+  const id = focusedStatus?.closest?.(".agent-card")?.dataset?.promptId || pendingCardFocus();
+  if (id) lastCardFocus = { promptId: id };
+  return () => {
+    const active = document.activeElement;
+    const kept = consumeRecentCardFocus();
+    if (id) {
+      const target = ctx.messagesEl?.querySelector?.('.agent-card[data-prompt-id="' + CSS.escape(id) + '"] .agent-card-status');
+      if (!kept && active && active !== document.body) return;
+      if (kept && target) { target.focus({ preventScroll: true }); return; }
+    }
+    if (ctx.inputEl && !turn.spoken) ctx.inputEl.focus();
+  };
 }
 
 export function isBrowserTool(name) {
@@ -143,14 +190,18 @@ export function renderControlCard(container, control, { onResolved } = {}) {
     st.textContent = label;
     st.tabIndex = -1;
     body.replaceChildren(st);
-    if (focusWasInside) st.focus();
+    delete card.dataset.resolving;
+    const active = document.activeElement;
+    if (focusWasInside && (card.isConnected) && (!active || active === document.body || card.contains(active))) st.focus({ preventScroll: true });
     onResolved?.(control.promptId, label);
   };
   card._settle = settle;
   const noteFocus = (el) => {
     pressed = el || null;
     focusWasInside = card.contains(document.activeElement);
-    if (focusWasInside) lastCardFocus = { promptId: control.promptId, at: Date.now() };
+    card.dataset.resolving = "true";
+    if (focusWasInside) lastCardFocus = { promptId: control.promptId };
+    else lastCardFocus = null;
   };
   const restorePressed = () => {
     if (focusWasInside && pressed && pressed.isConnected) pressed.focus();
@@ -163,7 +214,7 @@ export function renderControlCard(container, control, { onResolved } = {}) {
   if (isApproval) {
     const actions = document.createElement("div");
     actions.className = "agent-card-actions";
-    const sendChoice = async (choice, el) => {
+    const sendChoice = trackedSubmission(control, card, async (choice, el) => {
       noteFocus(el);
       setBusy(true);
       showErr("");
@@ -182,7 +233,7 @@ export function renderControlCard(container, control, { onResolved } = {}) {
         restorePressed();
         showErr("Could not reach Neyo. Try again.");
       }
-    };
+    });
     const deny = document.createElement("button");
     deny.type = "button";
     deny.className = "agent-btn agent-btn-deny";
@@ -207,7 +258,7 @@ export function renderControlCard(container, control, { onResolved } = {}) {
     }
     body.appendChild(actions);
   } else {
-    const sendAnswer = async (payload, el) => {
+    const sendAnswer = trackedSubmission(control, card, async (payload, el) => {
       noteFocus(el);
       setBusy(true);
       showErr("");
@@ -226,7 +277,7 @@ export function renderControlCard(container, control, { onResolved } = {}) {
         restorePressed();
         showErr("Could not reach Neyo. Try again.");
       }
-    };
+    });
     if (control.kind === "confirm") {
       const actions = document.createElement("div");
       actions.className = "agent-card-actions";

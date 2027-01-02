@@ -1,4 +1,4 @@
-import { renderControlCard, renderSubagents } from "./agent-cards.js";
+import { pendingCardFocus, renderControlCard, renderSubagents } from "./agent-cards.js";
 
 function userArticles(messagesEl) {
   return messagesEl ? [...messagesEl.querySelectorAll('.message[data-role="user"]')] : [];
@@ -121,9 +121,11 @@ export function rememberAgentCards(sessionId, root) {
   const list = keptCards.get(sessionId) || [];
   const focused = document.activeElement?.closest?.(".agent-card-status");
   const focusedCard = focused && root.contains(focused) ? focused.closest(".agent-card") : null;
-  rememberedFocus = focusedCard?.dataset.promptId ? { sessionId, id: focusedCard.dataset.promptId } : null;
+  const unfocused = !document.activeElement || document.activeElement === document.body;
+  const idToKeep = focusedCard?.dataset.promptId || (unfocused ? pendingCardFocus() : "");
+  rememberedFocus = idToKeep && (focusedCard || root.contains(document.querySelector('.agent-card[data-prompt-id="' + CSS.escape(idToKeep) + '"]'))) ? { sessionId, id: idToKeep } : null;
   for (const card of root.querySelectorAll(".agent-card")) {
-    if (card.dataset.state !== "settled" || card.classList.contains("memory-write-card")) continue;
+    if ((card.dataset.state !== "settled" && card.dataset.resolving !== "true") || card.classList.contains("memory-write-card")) continue;
     const id = card.dataset.promptId || "";
     const turn = userTurnOf(card);
     const item = { id, node: card, userTurnIndex: turn.userTurnIndex, userMessageId: turn.userMessageId };
@@ -147,6 +149,13 @@ function restoreCardNodes(sessionId, messagesEl, serverSettled = []) {
   if (!sessionId || !messagesEl) return;
   const list = keptCards.get(sessionId) || [];
   for (const item of list) {
+    if (messagesEl.contains(item.node)) continue;
+    const duplicate = item.id ? messagesEl.querySelector('.agent-card[data-prompt-id="' + CSS.escape(item.id) + '"]') : null;
+    if (item.node.dataset.state === "pending" && item.node.dataset.resolving === "true") {
+      const rec = (Array.isArray(serverSettled) ? serverSettled : []).find((entry) => String(entry?.promptId || entry?.id || "") === item.id);
+      if (rec) item.node._settle?.(String(rec.label || "Settled"));
+      if (duplicate?.dataset.state === "pending") duplicate.replaceWith(item.node);
+    }
     if (messagesEl.contains(item.node)) continue;
     if (item.id && messagesEl.querySelector('.agent-card[data-prompt-id="' + CSS.escape(item.id) + '"]')) continue;
     const host = findOrCreateTurnHost(messagesEl, item);

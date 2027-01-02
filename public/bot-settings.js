@@ -1,50 +1,11 @@
-import { showToast } from "./chat-menu.js";
-import { registerOverlay } from "./overlay-stack.js";
+import { openConfirmDialog, showToast } from "./chat-menu.js";
 import { rememberBotSettingsOpening, button, content, fetchJson, openSettings, showDetail } from "./memory-settings.js";
 
 let botDirty = false;
 let allowBotClose = false;
 
 function confirmDiscard() {
-  return new Promise((resolve) => {
-    const backdrop = document.getElementById("chat-dialog-backdrop");
-    const title = document.getElementById("chat-dialog-title");
-    const cancel = document.getElementById("chat-dialog-cancel");
-    const confirm = document.getElementById("chat-dialog-confirm");
-    if (!backdrop || !title || !cancel || !confirm) { resolve(window.confirm("Discard changes?")); return; }
-    title.textContent = "Discard changes?";
-    document.querySelector("#chat-dialog-input").hidden = true;
-    document.querySelector("#chat-dialog-desc").hidden = true;
-    document.querySelector("#chat-dialog-err").hidden = true;
-    confirm.disabled = false;
-    confirm.textContent = "Discard";
-    cancel.textContent = "Keep editing";
-    backdrop.hidden = false;
-    const previous = document.activeElement;
-    const done = (value) => {
-      backdrop.hidden = true;
-      cancel.removeEventListener("click", onCancel);
-      confirm.removeEventListener("click", onConfirm);
-      backdrop.removeEventListener("keydown", onKey);
-      cancel.textContent = "Cancel";
-      if (!value && previous?.isConnected) previous.focus();
-      resolve(value);
-    };
-    const onCancel = () => done(false);
-    const onConfirm = () => done(true);
-    const onKey = (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        done(false);
-      }
-    };
-    registerOverlay("chat-dialog", backdrop, () => done(false));
-    backdrop.addEventListener("keydown", onKey);
-    cancel.addEventListener("click", onCancel);
-    confirm.addEventListener("click", onConfirm);
-    cancel.focus();
-  });
+  return openConfirmDialog({ title: "Discard changes?", confirmLabel: "Discard", danger: false, trigger: document.activeElement });
 }
 
 async function guardBotClose(event) {
@@ -119,6 +80,8 @@ function renderBotSettings(bot) {
         method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: area.value }),
       });
       original = saved.content ?? area.value;
+      error.hidden = true;
+      error.textContent = "";
       botDirty = false;
       area.value = original;
       save.dataset.saved = "true";

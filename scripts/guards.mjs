@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { checkScopes } from './scope-guards.mjs';
 
 const TEXT_EXTS = new Set(['.mjs', '.js', '.cjs', '.ts', '.css', '.html', '.json', '.yml', '.yaml', '.md', '.svg']);
 const SOURCE_EXTS = new Set(['.mjs', '.js', '.cjs', '.ts', '.css', '.html', '.json']);
@@ -320,6 +321,7 @@ for (const file of stylesheets) {
     for (const issue of mergedSelectorIssues(cssText)) errors.push(`${file}: ${issue}`);
   } catch {}
 }
+errors.push(...await checkScopes());
 if (errors.length) {
   for (const e of errors) console.log(`FAIL ${e}`);
   process.exit(1);

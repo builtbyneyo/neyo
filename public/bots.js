@@ -1,5 +1,4 @@
-import { openSessionMenu, showToast } from "./chat-menu.js";
-import { registerOverlay } from "./overlay-stack.js";
+import { openSessionMenu, runDialog, showToast } from "./chat-menu.js";
 
 const botsSection = document.querySelector("#bots-section");
 const botsEl = document.querySelector("#bots");
@@ -144,102 +143,48 @@ function setActive(id) {
 
 async function openBot(id) {
   const seq = ++openSeq;
-  if (hooks.saveDraft) hooks.saveDraft();
-  setActive(id);
   try {
     const response = await fetch("/api/bots/" + encodeURIComponent(id) + "/sessions");
     const payload = await response.json();
     if (seq !== openSeq) return;
     if (!response.ok) throw new Error("bots");
     const sessions = Array.isArray(payload?.sessions) ? payload.sessions : [];
-    await hooks.reloadChats?.();
-    if (seq !== openSeq) return;
-    if (sessions.length) hooks.openSession?.(sessions[0].id);
+    hooks.saveDraft?.();
+    setActive(id);
+    hooks.restoreDraft?.();
+    document.dispatchEvent(new CustomEvent("neyo:bot", { detail: id }));
+    const view = hooks.view?.();
+    await Promise.resolve(hooks.reloadChats?.()).catch(() => {});
+    if (seq !== openSeq || hooks.view?.() !== view) return;
+    const recent = sessions.find((session) => !session.archived && !session.hidden);
+    if (recent) hooks.openSession?.(recent.id);
     else hooks.newChat?.();
   } catch {
     if (seq === openSeq) showToast("Couldn't open bot.");
   }
 }
 
-function dialogEls() {
-  return {
-    backdrop: document.querySelector("#chat-dialog-backdrop"),
-    title: document.querySelector("#chat-dialog-title"),
-    input: document.querySelector("#chat-dialog-input"),
-    err: document.querySelector("#chat-dialog-err"),
-    cancel: document.querySelector("#chat-dialog-cancel"),
-    confirm: document.querySelector("#chat-dialog-confirm"),
-  };
-}
-
 function openCreateDialog(trigger) {
-  const els = dialogEls();
-  if (!els.backdrop || !els.input) return;
-  els.title.textContent = "Create bot";
-  els.input.hidden = false;
-  els.input.value = "";
-  els.input.setAttribute("aria-label", "Bot name");
-  els.err.hidden = true;
-  els.err.textContent = "";
-  els.confirm.textContent = "Create";
-  els.confirm.disabled = false;
-  els.backdrop.hidden = false;
-  els.cancel.textContent = "Cancel";
-  els.confirm.classList.remove("danger-btn");
-  document.querySelector("#chat-dialog-desc").hidden = true;
-  els.input.focus();
-  let saving = false;
-  const clearError = () => { if (!saving) els.err.hidden = true; };
-  els.input.addEventListener("input", clearError);
-  const close = () => {
-    els.input.removeEventListener("input", clearError);
-    els.backdrop.hidden = true;
-    els.confirm.disabled = false;
-    els.confirm.removeEventListener("click", submit);
-    els.cancel.removeEventListener("click", cancel);
-    els.input.removeEventListener("keydown", onKey);
-    if (trigger?.isConnected) trigger.focus();
-  };
-  const cancel = () => { if (!saving) close(); };
-  registerOverlay("chat-dialog", els.backdrop, cancel);
-  const submit = async () => {
-    if (saving) return;
-    const name = els.input.value.trim();
-    if (!name) {
-      els.err.textContent = "Enter a bot name.";
-      els.err.hidden = false;
-      els.input.focus();
-      return;
-    }
-    saving = true;
-    els.confirm.disabled = true;
-    try {
-      const response = await fetch("/api/bots", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        els.err.textContent = payload.message || "Could not create the bot.";
-        els.err.hidden = false;
-        saving = false;
-        els.confirm.disabled = false;
-        return;
-      }
-      close();
-      await loadBots();
-      await openBot(payload.bot?.id || name);
-    } catch {
-      els.err.textContent = "Could not create the bot.";
-      els.err.hidden = false;
-      saving = false;
-      els.confirm.disabled = false;
-    }
-  };
-  const onKey = (event) => {
-    if (event.key === "Enter") { event.preventDefault(); submit(); }
-    if (event.key === "Escape") { event.preventDefault(); cancel(); }
-  };
-  els.confirm.addEventListener("click", submit);
-  els.cancel.addEventListener("click", cancel);
-  els.input.addEventListener("keydown", onKey);
+  let created = null;
+  runDialog({
+    title: "Create bot",
+    inputValue: "",
+    inputLabel: "Bot name",
+    confirmLabel: "Create",
+    danger: false,
+    trigger,
+    validate: (name) => (name ? "" : "Enter a bot name."),
+    onSubmit: async (name) => {
+      const response = await fetch("/api/bots", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }).catch(() => null);
+      const payload = response ? await response.json().catch(() => ({})) : {};
+      if (!response?.ok) throw new Error(payload.message || "Could not create the bot.");
+      created = payload.bot?.id || name;
+    },
+  }).then(async (result) => {
+    if (!result || !created) return;
+    await loadBots();
+    await openBot(created);
+  });
 }
 
 export function initBots(nextHooks) {

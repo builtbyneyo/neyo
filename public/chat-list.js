@@ -3,6 +3,7 @@ import { downloadExport } from "./chat-actions.js";
 import { chatsAreExpanded, collapsedChatCount, updateChatsToggle } from "./sidebar.js";
 import { beginInlineRename } from "./chat-rename.js";
 import { createChatSearch } from "./chat-search.js";
+import { botUrl, currentBot } from "./bot-scope.js";
 const MORE_SVG = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="12.5" cy="8" r="1.25"/></svg>';
 const PIN_SVG = '<svg class="session-pin-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2.5h5l-.8 4.2 2.3 2v1.3h-8v-1.3l2.3-2-.8-4.2z"/><path d="M8 10v3.8"/></svg>';
 export function createChatList(opts) {
@@ -21,6 +22,7 @@ export function createChatList(opts) {
   let selectMode = false;
   let selectedIds = new Set();
   let emptyCount = 0;
+  let loadedBot = currentBot();
   const search = createChatSearch({
     fetchJson,
     onRender: () => render(),
@@ -50,8 +52,10 @@ export function createChatList(opts) {
     render();
   }
   async function refreshEmptyCount() {
+    const bot = currentBot();
     try {
-      const data = await fetchJson("/api/chat/sessions/empty/count" + (getActiveId() ? "?exclude=" + encodeURIComponent(getActiveId()) : ""));
+      const data = await fetchJson(botUrl("/api/chat/sessions/empty/count" + (getActiveId() ? "?exclude=" + encodeURIComponent(getActiveId()) : ""), bot));
+      if (bot !== currentBot()) return;
       emptyCount = Number(data?.count || 0);
       if (emptyBtn) {
         emptyBtn.hidden = emptyCount <= 0;
@@ -239,8 +243,20 @@ export function createChatList(opts) {
       };
     }).filter((s) => s.id);
   }
+  function syncBot() {
+    const bot = currentBot();
+    if (bot === loadedBot) return;
+    loadedBot = bot;
+    allSessions = [];
+    emptyCount = 0;
+    selectedIds.clear();
+    selectMode = false;
+    updateBulkBar();
+  }
+  document.addEventListener?.("neyo:bot", syncBot);
   async function load() {
-    const bot = document.documentElement.dataset.bot || "default";
+    syncBot();
+    const bot = currentBot();
     if (sessionsEl && !sessionsEl.childElementCount) sessionsEl.dataset.loading = "true";
     try {
       const payload = await fetchJson("/api/chat/sessions?limit=200" + (bot !== "default" ? "&profile=" + encodeURIComponent(bot) : ""));
@@ -267,6 +283,7 @@ export function createChatList(opts) {
   if (bulkDeleteBtn) {
     bulkDeleteBtn.addEventListener("click", async () => {
       const ids = [...selectedIds];
+      const bot = currentBot();
       if (!ids.length) return;
       const ok = await openConfirmDialog({
         title: "Delete " + ids.length + " selected chat" + (ids.length === 1 ? "" : "s") + "?",
@@ -275,13 +292,14 @@ export function createChatList(opts) {
         danger: true,
         trigger: bulkDeleteBtn,
       });
-      if (!ok) return;
+      if (!ok || bot !== currentBot()) return;
       try {
-        await fetchJson("/api/chat/sessions/bulk-delete", {
+        await fetchJson(botUrl("/api/chat/sessions/bulk-delete", bot), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ session_ids: ids }),
         });
+        if (bot !== currentBot()) return;
         if (ids.includes(getActiveId())) onDeletedActive();
         setSelectMode(false);
         await load();
@@ -292,6 +310,8 @@ export function createChatList(opts) {
     });
   }
   async function deleteEmptyChats() {
+      const bot = currentBot();
+      const active = getActiveId();
       const ok = await openConfirmDialog({
         title: "Delete " + emptyCount + " empty chat" + (emptyCount === 1 ? "" : "s") + "?",
         description: "Only chats with no messages will be removed.",
@@ -299,9 +319,9 @@ export function createChatList(opts) {
         danger: true,
         trigger: chatsMore,
       });
-      if (!ok) return;
+      if (!ok || bot !== currentBot()) return;
       try {
-        await fetchJson("/api/chat/sessions/empty" + (getActiveId() ? "?exclude=" + encodeURIComponent(getActiveId()) : ""), { method: "DELETE" });
+        await fetchJson(botUrl("/api/chat/sessions/empty" + (active ? "?exclude=" + encodeURIComponent(active) : ""), bot), { method: "DELETE" });
         await load();
         showToast("Deleted empty chats");
       } catch (err) {

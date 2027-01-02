@@ -2,6 +2,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { publicData, publicResponse, translateBody, upstreamId, upstreamMessageId, upstreamPath } from "./branch-state.mjs";
+import { currentProfile } from "./profile-scope.mjs";
+
+function scopedParams(params) {
+  const profile = currentProfile();
+  return profile !== "default" && params && typeof params === "object" ? { ...params, profile } : params;
+}
 
 export function readWebappToken(config) {
   if (config.hermesWebappToken) return String(config.hermesWebappToken).trim();
@@ -26,13 +32,26 @@ export function redactWebapp(config, text) {
 export async function webappJson(config, method, requestPath, body, timeoutMs = 15000, raw = false) {
   const token = readWebappToken(config);
   if (!config.hermesWebappUrl || !token) return { status: 0, data: null, unavailable: true };
+  let target = raw ? requestPath : upstreamPath(config, requestPath);
+  let sentBody = raw || body === undefined ? body : translateBody(config, body);
+  const profile = currentProfile();
+  if (profile !== "default") {
+    const u = new URL(target, "http://localhost");
+    const p = u.pathname;
+    const supported = (method === "GET" && (/^\/api\/sessions(?:\/[^/]+(?:\/(?:messages|export|timeline))?)?$/.test(p) || p === "/api/audio/voice-config"))
+      || (method === "DELETE" && /^\/api\/sessions\/[^/]+$/.test(p))
+      || (method === "POST" && ["/api/audio/transcribe", "/api/audio/speak", "/api/model/set"].includes(p));
+    if (method === "PATCH" && /^\/api\/sessions\/[^/]+$/.test(p)) sentBody = { ...sentBody, profile };
+    else if (supported) target += (target.includes("?") ? "&" : "?") + "profile=" + encodeURIComponent(profile);
+    else return { status: 501, data: { error: "profile_route_unsupported" }, unavailable: true };
+  }
   try {
     const headers = { Accept: "application/json", "X-Hermes-Session-Token": token };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    const response = await fetch(config.hermesWebappUrl + (raw ? requestPath : upstreamPath(config, requestPath)), {
+    const response = await fetch(config.hermesWebappUrl + target, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(raw ? body : translateBody(config, body)),
+      body: body === undefined ? undefined : JSON.stringify(sentBody),
       redirect: "manual",
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -51,7 +70,8 @@ export async function webappJson(config, method, requestPath, body, timeoutMs = 
 }
 
 function wsUrl(config, token) {
-  return config.hermesWebappUrl.replace(/^http/i, "ws") + "/api/ws?token=" + encodeURIComponent(token);
+  return config.hermesWebappUrl.replace(/^http/i, "ws") + "/api/ws?token=" + encodeURIComponent(token)
+    + (currentProfile() !== "default" ? "&profile=" + encodeURIComponent(currentProfile()) : "");
 }
 
 export async function webappRpc(config, method, inputParams = {}, timeoutMs = 15000) {
@@ -78,7 +98,7 @@ export async function webappRpc(config, method, inputParams = {}, timeoutMs = 15
     const id = "rpc_" + randomUUID();
     const timer = setTimeout(() => finish({ ok: false, error: "timeout" }), timeoutMs);
     ws.addEventListener("open", () => {
-      ws.send(JSON.stringify({ id, method, params }));
+      ws.send(JSON.stringify({ id, method, params: scopedParams(params) }));
     }, { once: true });
     ws.addEventListener("message", (ev) => {
       let msg = null;
@@ -116,7 +136,7 @@ export async function webappSessionRpc(config, sessionId, method, inputParams = 
     const callId = "rpc_" + randomUUID();
     const timer = setTimeout(() => finish({ ok: false, unavailable: true, error: "timeout" }), timeoutMs);
     ws.addEventListener("open", () => {
-      ws.send(JSON.stringify({ id: resumeId, method: "session.resume", params: { session_id: upstreamSid } }));
+      ws.send(JSON.stringify({ id: resumeId, method: "session.resume", params: scopedParams({ session_id: upstreamSid }) }));
     }, { once: true });
     ws.addEventListener("message", (ev) => {
       let msg = null;
@@ -132,7 +152,7 @@ export async function webappSessionRpc(config, sessionId, method, inputParams = 
         const freshGen = Number(match?.execution_generation ?? resumed.execution_generation);
         if (Number.isFinite(freshGen) && freshGen > 0) params.execution_generation = freshGen;
         if (params.session_id) params.session_id = upstreamSid;
-        ws.send(JSON.stringify({ id: callId, method, params }));
+        ws.send(JSON.stringify({ id: callId, method, params: scopedParams(params) }));
         return;
       }
       if (msg.id !== callId) return;
@@ -167,7 +187,7 @@ export async function streamWebappTurn(config, { sessionId, message, tone, model
       const id = "t" + (++seq);
       pending.set(id, { res, rej });
       try {
-        ws.send(JSON.stringify({ id, method, params }));
+        ws.send(JSON.stringify({ id, method, params: scopedParams(params) }));
       } catch (err) {
         pending.delete(id);
         rej(err);

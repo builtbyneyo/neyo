@@ -324,7 +324,7 @@ async function startTurnBody(config, store, input) {
   }
   input.newSession = !input.sessionId;
   const turn = {
-    id: input.turnId, sessionId: input.sessionId || null, message: input.message, model: input.model || "",
+    id: input.turnId, profile: currentProfile(), sessionId: input.sessionId || null, message: input.message, model: input.model || "",
     runId: null, controller: new AbortController(), status: "running", seq: 0, events: [], listeners: new Set(), done: false, stopped: false, stopSent: false,
     createdAt: Date.now(), endedAt: 0, error: null,
     secrets: secretList(config),

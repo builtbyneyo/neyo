@@ -1,4 +1,7 @@
-.bots-head { display: flex; align-items: center; justify-content: space-between; padding-right: 4px; }
+:root { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+.bots-head { display: flex; align-items: center; justify-content: space-between; padding-right: 4px; padding-top: 12px; }
+#bots-section .bots-head .section-heading { padding-top: 6px; }
 #bots-add { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-secondary); }
 #bots-add svg { width: 16px; height: 16px; }
 #bots-add:hover { background: var(--surface-hover); color: var(--text); }
@@ -20,7 +23,7 @@
 .bot-settings-actions button, .memory-actions button, .memory-pending button { height: 36px; border-radius: 10px; padding: 0 14px; font-size: 14px; background: var(--surface-subtle); color: var(--text); }
 .memory-actions button.danger-btn { color: var(--danger); }
 .memory-group { min-width: 0; padding: 16px; margin-bottom: 16px; }
-.memory-group > .settings-section-label, .memory-pending > .settings-section-label { margin: 0 0 8px; }
+.memory-group > .settings-section-label, .memory-pending > .settings-section-label { margin: 0 0 8px; padding: 0; }
 .memory-pending { padding: 16px; margin-bottom: 16px; }
 .memory-loading { font-size: 13px; color: var(--text-muted); }
 .bot-settings-error, .memory-error { color: var(--danger); font-size: 13px; margin-top: 8px; }
@@ -29,6 +32,9 @@
 .memory-empty { color: var(--text-muted); font-size: 14px; line-height: 20px; }
 .memory-group[data-loading="true"] { opacity: 0.55; }
 .memory-pending-item { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.memory-pending-item:last-child { border-bottom: 0; padding-bottom: 0; }
+.memory-actions + .memory-text { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+#chat-dialog-input { box-sizing: border-box; width: 100%; height: 36px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); color: var(--text); font-family: inherit; font-size: 14px; }
 @media (max-width: 768px) {
   .bot-settings-field, #chat-dialog-input { font-size: 16px; }
   .bot-row .bot-more { opacity: 1; pointer-events: auto; }

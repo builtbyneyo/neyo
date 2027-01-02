@@ -4,8 +4,8 @@
 }
 
 .agent-cards:empty,
-#messages:has(.agent-card[data-state="pending"]) .live-reply > .thinking,
-.message:has(.agent-card[data-state="pending"]) > .thinking {
+#messages:has(.agent-card[data-state="pending"]:not(.memory-write-card)) .live-reply > .thinking,
+.message:has(.agent-card[data-state="pending"]:not(.memory-write-card)) > .thinking {
   display: none;
 }
 

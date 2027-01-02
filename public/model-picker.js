@@ -1,4 +1,5 @@
 import { registerOverlay } from "./overlay-stack.js";
+import { botStorageKey, botUrl, currentBot } from "./bot-scope.js";
 import { showMotion, hideMotion, isMotionOpen } from "./motion.js";
 const storageKey = "neyo.selectedModel";
 const effortKey = "neyo.reasoningEffort";
@@ -7,7 +8,7 @@ const EFFORTS = [["", "Default"], ["none", "None"], ["minimal", "Minimal"], ["lo
 
 export function readEffort() {
   try {
-    const value = localStorage.getItem(effortKey) || "";
+    const value = localStorage.getItem(botStorageKey(effortKey)) || "";
     return EFFORTS.some(([id]) => id === value) ? value : "";
   } catch {
     return "";
@@ -15,8 +16,8 @@ export function readEffort() {
 }
 function writeEffort(value) {
   try {
-    if (value) localStorage.setItem(effortKey, value);
-    else localStorage.removeItem(effortKey);
+    if (value) localStorage.setItem(botStorageKey(effortKey), value);
+    else localStorage.removeItem(botStorageKey(effortKey));
   } catch {}
 }
 
@@ -44,11 +45,11 @@ function collectModels(payload) {
 }
 
 function readStored() {
-  try { return localStorage.getItem(storageKey) || ""; } catch { return ""; }
+  try { return localStorage.getItem(botStorageKey(storageKey)) || ""; } catch { return ""; }
 }
 
 function writeStored(id) {
-  try { localStorage.setItem(storageKey, id); } catch {}
+  try { localStorage.setItem(botStorageKey(storageKey), id); } catch {}
 }
 
 export function selectedModel() {
@@ -253,6 +254,30 @@ export function initModelPicker({ pill, label, shortModelName }) {
     }
   });
   window.addEventListener("resize", () => { if (!menu.hidden) place(); });
+
+  let catalogSeq = 0;
+  document.addEventListener("neyo:bot", async () => {
+    const seq = ++catalogSeq;
+    const bot = currentBot();
+    current = readStored();
+    reported = "";
+    applyLabel();
+    try {
+      const get = async (url) => {
+        const res = await fetch(botUrl(url, bot));
+        if (!res.ok) throw new Error("models");
+        return res.json();
+      };
+      const [catalog, defaults] = await Promise.all([get("/hermes/api/model/options"), get("/api/chat/default-model").catch(() => null)]);
+      if (seq !== catalogSeq || bot !== currentBot()) return;
+      reported = typeof catalog?.model === "string" ? catalog.model : "";
+      if (defaults?.model) reported = defaults.model;
+      models = collectModels(catalog);
+      if (reported && !models.some((row) => row.id === reported)) models.unshift({ id: reported, provider: "" });
+      chooseCurrent();
+      if (!menu.hidden) renderRows();
+    } catch {}
+  });
 
   return {
     list() {

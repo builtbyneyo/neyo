@@ -8,7 +8,8 @@ import { discoverHermesWebapp } from "./hermes-local.mjs";
 import { listHermesProfiles } from "./bots.mjs";
 import { handleBotRoutes } from "./bots.mjs";
 import { handleMemoryRoutes } from "./memory.mjs";
-import { profileForSession, runWithProfileStore, scopedHermes, setRequestProfile, validProfile } from "./profile-scope.mjs";
+import { currentProfile, rememberSessionProfile, runWithProfileStore, scopedHermes } from "./profile-scope.mjs";
+import { scopeRequest } from "./request-scope.mjs";
 import { handleApi } from "./routes.mjs";
 import { createTurnStore } from "./turns.mjs";
 import { attachSettledPersistence } from "./settled-store.mjs";
@@ -142,8 +143,11 @@ async function proxy(req, res, config, rawPath, search) {
   let status;
   let type;
   let text;
+  const forward = new URLSearchParams(search);
+  forward.delete("profile");
+  const forwarded = forward.toString() ? "?" + forward.toString() : "";
   try {
-    const upstream = await fetch(upstreamConfig.hermesBaseUrl + mapBranchPath(config, upstreamPath) + search, {
+    const upstream = await fetch(upstreamConfig.hermesBaseUrl + mapBranchPath(config, upstreamPath) + (new URLSearchParams(search).has("profile") ? forwarded : search), {
       method: req.method,
       headers,
       body: hasBody ? body : undefined,
@@ -160,6 +164,10 @@ async function proxy(req, res, config, rawPath, search) {
   text = redactSecrets(secretList(config), text);
   try {
     const parsed = JSON.parse(text);
+    if (req.method === "POST" && upstreamPath === "/api/sessions" && status >= 200 && status < 300) {
+      const id = parsed?.session?.id || parsed?.session_id || parsed?.id;
+      if (id) rememberSessionProfile(config, id, currentProfile());
+    }
     const safe = publicResponse(config, upstreamPath, parsed);
     const rewritten = JSON.stringify(safe);
     if (rewritten !== JSON.stringify(parsed)) text = rewritten;
@@ -202,10 +210,11 @@ export function createNeyoServer(options = {}) {
   const server = createServer((req, res) => runWithProfileStore(() => {
     guardResponse(res, config);
     const url = new URL(req.url || "/", "http://localhost");
-    const queryProfile = url.searchParams.get("profile") || "";
-    const sessionMatch = url.pathname.match(/^\/api\/chat\/sessions\/([^/]+)/) || url.pathname.match(/^\/hermes\/api\/sessions\/([^/]+)/);
-    if (sessionMatch) setRequestProfile(profileForSession(config, decodeURIComponent(sessionMatch[1])));
-    else if (queryProfile === "default" || validProfile(queryProfile)) setRequestProfile(queryProfile);
+    const rejected = scopeRequest(req, config, turns, url);
+    if (rejected) {
+      sendJson(res, rejected.status, { error: rejected.error });
+      return;
+    }
     let work;
     if (url.pathname === "/api/version") {
       work = Promise.resolve(req.method === "GET"
