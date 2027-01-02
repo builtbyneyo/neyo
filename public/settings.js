@@ -1,7 +1,9 @@
+import { showMotion, hideMotion } from "./motion.js";
 import { setThemePreference, themePreference } from "./theme.js";
 
 const wrapKey = "neyo.wrapCode";
 const suggestKey = "neyo.showSuggestions";
+const reduceKey = "neyo.reduceMotion";
 const repoUrl = "https://github.com/builtbyneyo/neyo";
 
 const sections = [
@@ -36,6 +38,7 @@ function applyFlags() {
   const root = document.documentElement;
   root.dataset.codeWrap = readFlag(wrapKey, false) ? "true" : "false";
   root.dataset.suggestions = readFlag(suggestKey, true) ? "true" : "false";
+  root.dataset.reduceMotion = readFlag(reduceKey, false) ? "true" : "false";
 }
 
 function el(tag, className, text) {
@@ -190,6 +193,9 @@ export function initSettings({ modelPicker }) {
       if (matches("Wrap long code blocks") || matches("Appearance")) {
         group.append(row("Wrap long code blocks", toggleControl(readFlag(wrapKey, false), (next) => writeFlag(wrapKey, next), "Wrap long code blocks"), "Wrap long lines inside code blocks instead of scrolling sideways."));
       }
+      if (matches("Reduce motion") || matches("Appearance")) {
+        group.append(row("Reduce motion", toggleControl(readFlag(reduceKey, false), (next) => writeFlag(reduceKey, next), "Reduce motion")));
+      }
       if (matches("Show suggestions") || matches("Appearance")) {
         group.append(row("Show suggestions", toggleControl(readFlag(suggestKey, true), (next) => writeFlag(suggestKey, next), "Show suggestions"), "Starter prompts on new chats."));
       }
@@ -278,9 +284,12 @@ export function initSettings({ modelPicker }) {
 
   function open() {
     const menu = document.querySelector("#account-menu");
-    if (menu) menu.hidden = true;
+    if (menu) {
+      menu.hidden = true;
+      menu.classList.remove("motion-enter", "motion-leave");
+    }
     for (const button of document.querySelectorAll('[aria-controls="account-menu"]')) button.setAttribute("aria-expanded", "false");
-    layer.hidden = false;
+    showMotion(layer);
     page = phone() ? "main" : "detail";
     section = "appearance";
     query = "";
@@ -294,7 +303,7 @@ export function initSettings({ modelPicker }) {
   function shut() {
     if (layer.hidden) return;
     closeSelect();
-    layer.hidden = true;
+    hideMotion(layer, phone() ? 200 : 100);
     document.querySelector("#account-btn")?.focus();
   }
 

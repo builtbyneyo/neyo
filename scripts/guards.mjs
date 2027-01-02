@@ -134,6 +134,71 @@ function cssIssues(cssText) {
   parseBlock('');
   return issues;
 }
+
+function expandMotionProps(prop) {
+  if (prop === "animation") return ["animation", "animation-name", "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state"];
+  if (prop === "transition") return ["transition", "transition-property", "transition-duration", "transition-timing-function", "transition-delay"];
+  return [prop];
+}
+function cascadeOverrideIssues(cssText) {
+  const css = cssText.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [];
+  let idx = 0;
+  const skipWs = () => { while (idx < css.length && /\s/.test(css[idx])) idx++; };
+  const parse = (context) => {
+    while (true) {
+      skipWs();
+      if (idx >= css.length) return;
+      if (css[idx] === "}") { idx++; return; }
+      const start = idx;
+      while (idx < css.length && css[idx] !== "{" && css[idx] !== ";" && css[idx] !== "}") idx++;
+      const prelude = css.slice(start, idx).trim().replace(/\s+/g, " ");
+      if (idx >= css.length) return;
+      if (css[idx] === ";") { idx++; continue; }
+      if (css[idx] === "}") { idx++; return; }
+      idx++;
+      if (prelude.startsWith("@")) {
+        parse(context ? context + " > " + prelude : prelude);
+      } else if (prelude) {
+        const declStart = idx;
+        let depth = 1;
+        while (idx < css.length && depth > 0) {
+          if (css[idx] === "{") depth++;
+          else if (css[idx] === "}") depth--;
+          if (depth > 0) idx++;
+        }
+        const declText = css.slice(declStart, idx);
+        if (idx < css.length && css[idx] === "}") idx++;
+        const props = declText.split(";").map((d) => d.split(":")[0].trim().toLowerCase()).filter(Boolean);
+        const selectors = prelude.split(",").map((part) => part.trim().replace(/\s+/g, " ")).filter(Boolean);
+        rules.push({ context, selectors, props });
+      } else parse(context);
+    }
+  };
+  parse("");
+  const issues = [];
+  const mediaProps = [];
+  for (const rule of rules) {
+    const inMedia = rule.context.includes("@media");
+    if (inMedia) {
+      for (const selector of rule.selectors) {
+        for (const prop of rule.props) mediaProps.push({ selector, props: expandMotionProps(prop), context: rule.context });
+      }
+      continue;
+    }
+    if (rule.context) continue;
+    for (const selector of rule.selectors) {
+      const later = new Set(rule.props.flatMap(expandMotionProps));
+      for (const earlier of mediaProps) {
+        if (earlier.selector !== selector) continue;
+        const hit = earlier.props.find((prop) => later.has(prop));
+        if (hit) issues.push("unscoped rule overrides " + hit + " set earlier in " + earlier.context + " for " + selector);
+      }
+    }
+  }
+  return issues;
+}
+
 function runSelfTests() {
   const failures = [];
   const check = (name, ok) => { if (!ok) failures.push(name); };
@@ -146,6 +211,8 @@ function runSelfTests() {
   check('css-duplicate-block', cssIssues('.a{color:red}.b{color:red}').length > 0);
   check('css-duplicate-block-whitespace', cssIssues('.a{ color : red ; }.b{color:red}').length > 0);
   check('css-clean', cssIssues('.a{color:red}.b{color:blue}@media (max-width:600px){.a{color:green}}').length === 0);
+  check('cascade-later-unscoped', cascadeOverrideIssues('@media (max-width:600px){.a{animation-duration:160ms}}.a{animation:wave 220ms ease-out both}').length > 0);
+  check('cascade-base-first', cascadeOverrideIssues('.a{animation:wave 220ms ease-out both}@media (max-width:600px){.a{animation-duration:160ms}}').length === 0);
   check('css-empty-ignored', cssIssues('.a{}.b{}').length === 0);
   for (const n of ['server-fix.mjs', 'app_patch2.js', 'styles.final.css', 'old-server.mjs', 'backup.mjs', 'tmp.js', 'copy.js', 'appNew2.js', 'ui-v2.css', 'chatFix.mjs', 's15.js']) {
     check(`patch-name-fail:${n}`, isPatchEraName(n));
@@ -193,10 +260,13 @@ for (const file of files) {
     if (SOURCE_EXTS.has(ext) && SELF.has(file) === false && sourcePatchToken(text, ext)) errors.push(`patch-era identifier "${sourcePatchToken(text, ext)}" in ${file}`);
   }
 }
-if (stylesheets.length > 1) errors.push(`multiple stylesheets: ${stylesheets.join(', ')}`);
+const allowedStyles = new Set(["public/app.css", "public/motion.css"]);
+if (stylesheets.some((file) => !allowedStyles.has(file)) || stylesheets.length > 2) errors.push("unexpected stylesheets: " + stylesheets.join(", "));
 for (const file of stylesheets) {
   try {
-    for (const issue of cssIssues(fs.readFileSync(file, 'utf8'))) errors.push(`${file}: ${issue}`);
+    const cssText = fs.readFileSync(file, 'utf8');
+    for (const issue of cssIssues(cssText)) errors.push(`${file}: ${issue}`);
+    for (const issue of cascadeOverrideIssues(cssText)) errors.push(`${file}: ${issue}`);
   } catch {}
 }
 if (errors.length) {

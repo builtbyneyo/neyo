@@ -15,7 +15,10 @@ export function initShell(options = {}) {
   if (collapseBtn) {
     collapseBtn.addEventListener("click", () => {
       if (isMobile()) closeDrawer();
-      else if (app) app.dataset.sidebar = "collapsed";
+      else if (app) {
+        app.dataset.sidebar = "collapsed";
+        document.querySelector("#sidebar-expand")?.focus();
+      }
     });
   }
   if (expandBtn) {
@@ -27,7 +30,10 @@ export function initShell(options = {}) {
   }
   if (backdrop) backdrop.addEventListener("click", closeDrawer);
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && isMobile()) closeDrawer();
+    if (event.key !== "Escape" || !isMobile()) return;
+    const topLayer = [...document.querySelectorAll("#settings-layer, #account-menu, #model-picker")].some((node) => !node.hidden);
+    if (topLayer) return;
+    closeDrawer();
   });
   searchButtons.forEach((button) => {
     button.addEventListener("click", () => {

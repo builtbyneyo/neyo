@@ -1,10 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { launchChrome, closeChrome } from "./chrome-helper.mjs";
 import { createServer } from "node:http";
 import { createNeyoServer } from "../server/index.mjs";
 
@@ -43,16 +41,9 @@ test("settings interactions and layout", { timeout: 60000 }, async (t) => {
   await listen(stub);
   const app = createNeyoServer({ hermesBaseUrl: "http://127.0.0.1:" + stub.address().port, hermesApiKey: "", userLabel: "Alex" });
   await listen(app);
-  const profile = mkdtempSync(path.join(tmpdir(), "neyo-settings-"));
-  const chrome = spawn(chromePath, ["--headless", "--disable-gpu", "--no-first-run", "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], { stdio: "ignore", detached: process.platform !== "win32" });
-  const exited = new Promise((resolve) => { chrome.once("exit", resolve); chrome.once("error", resolve); });
+  const { chrome, exited, profile, port } = await launchChrome(chromePath, "neyo-settings-");
   let ws;
   try {
-    const portFile = path.join(profile, "DevToolsActivePort");
-    const port = await until(() => {
-      if (!existsSync(portFile)) return null;
-      return readFileSync(portFile, "utf8").split("\n")[0] || null;
-    }, "Chrome did not start");
     const page = await until(async () => (await (await fetch("http://127.0.0.1:" + port + "/json")).json()).find((p) => p.type === "page"), "Chrome page missing");
     ws = new WebSocket(page.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => { ws.addEventListener("open", resolve, { once: true }); ws.addEventListener("error", reject, { once: true }); });
@@ -174,6 +165,7 @@ test("settings interactions and layout", { timeout: 60000 }, async (t) => {
       await open();
       await click('.settings-nav-item[data-section="connection"]');
       await click(".settings-backdrop");
+      await until(() => ev(() => document.querySelector("#settings-layer").hidden), "settings did not finish closing");
       await ev(() => { window.savedPanel = document.querySelector(".settings-panel"); });
       await releaseLive();
       assert.equal(await ev(() => window.savedPanel === document.querySelector(".settings-panel")), true, "closed settings do not render");
@@ -195,11 +187,13 @@ test("settings interactions and layout", { timeout: 60000 }, async (t) => {
     await t.test("closing settings returns focus to the account button", async () => {
       await open();
       await escape();
+      await until(() => ev(() => document.querySelector("#settings-layer").hidden), "settings did not finish closing");
       assert.equal((await state()).open, false);
       assert.equal((await state()).focused, "account-btn");
 
       await open();
       await click(".settings-backdrop");
+      await until(() => ev(() => document.querySelector("#settings-layer").hidden), "settings did not finish closing");
       assert.equal((await state()).open, false);
       assert.equal((await state()).focused, "account-btn");
 
@@ -207,6 +201,7 @@ test("settings interactions and layout", { timeout: 60000 }, async (t) => {
       await click("#sidebar-expand");
       await open();
       await click(".settings-close");
+      await until(() => ev(() => document.querySelector("#settings-layer").hidden), "settings did not finish closing");
       assert.equal((await state()).open, false);
       assert.equal((await state()).focused, "account-btn");
       await viewport(1920, 1072);
@@ -214,6 +209,7 @@ test("settings interactions and layout", { timeout: 60000 }, async (t) => {
 
     await t.test("dialog fits and centers across viewport sizes", async () => {
       await open();
+      await until(() => ev(() => getComputedStyle(document.querySelector(".settings-dialog")).transform === "none"), "settings open did not settle");
       for (const [width, height] of [[1920, 1072], [1280, 800], [900, 700], [769, 600]]) {
         await viewport(width, height);
         await sleep(100);
@@ -317,11 +313,13 @@ test("settings interactions and layout", { timeout: 60000 }, async (t) => {
       await ev(() => { document.querySelector("#voice-btn").focus(); document.querySelector("#voice-btn").click(); });
       await open();
       await escape();
+      await until(() => ev(() => document.querySelector("#settings-layer").hidden), "settings did not finish closing");
       assert.equal((await state()).open, false);
       assert.equal(await voiceOpen(), true);
 
       await click("#account-btn");
       await escape();
+      await until(() => ev(() => document.querySelector("#account-menu").hidden), "account menu did not finish closing");
       assert.equal((await state()).menuHidden, true);
       assert.equal(await voiceOpen(), true);
 
@@ -347,21 +345,7 @@ test("settings interactions and layout", { timeout: 60000 }, async (t) => {
       await Promise.race([exited, sleep(3000)]);
     }
     ws?.close();
-    if (process.platform !== "win32" && chrome.pid) {
-      try { process.kill(-chrome.pid, "SIGKILL"); }
-      catch (error) { if (error.code !== "ESRCH") throw error; }
-      await until(() => {
-        try { process.kill(-chrome.pid, 0); return false; }
-        catch (error) {
-          if (error.code === "ESRCH") return true;
-          if (error.code === "EPERM") return false;
-          throw error;
-        }
-      }, "Chrome processes did not exit").catch(() => {});
-    } else {
-      chrome.kill();
-    }
-    await Promise.race([exited, sleep(2000)]);
+    await closeChrome(chrome, exited);
     app.closeAllConnections?.();
     stub.closeAllConnections?.();
     app.close();

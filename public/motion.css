@@ -1,0 +1,301 @@
+#model-picker[data-layout="popover"] {
+  transition:
+    opacity 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#model-picker[data-layout="popover"].motion-leave {
+  transition:
+    opacity 50ms ease-in,
+    transform 50ms ease-in;
+}
+
+#model-picker-backdrop.motion-leave {
+  pointer-events: none;
+  touch-action: none;
+}
+
+#model-picker[data-layout="sheet"],
+#model-picker-backdrop {
+  transition:
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.motion-enter,
+.motion-leave {
+  opacity: 0;
+}
+
+#account-menu.motion-enter,
+#account-menu.motion-leave,
+#model-picker[data-layout="popover"].motion-enter,
+#model-picker[data-layout="popover"].motion-leave {
+  transform: translateY(6px) scale(0.98);
+  transform-origin: bottom right;
+}
+
+#model-picker[data-layout="sheet"].motion-enter,
+#model-picker[data-layout="sheet"].motion-leave {
+  transform: translateY(100%);
+}
+
+button {
+  transition: scale 90ms ease;
+}
+
+button:active {
+  scale: 0.97;
+}
+
+#composer {
+  transition:
+    border-color 30ms ease,
+    border-radius 140ms ease;
+}
+
+#voice-stage {
+  animation: voice-in 220ms ease-out both;
+}
+
+#composer[data-voice]:not([data-voice="error"]) #voice-wave {
+  animation: wave-in 220ms ease-out both;
+}
+
+@keyframes wave-in {
+  from {
+    opacity: 0;
+    filter: none;
+  }
+
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
+
+#chat.voice-return #home-header,
+#chat.voice-return #suggestions {
+  animation: home-return 130ms ease-out 100ms both;
+}
+
+@keyframes home-return {
+  from {
+    opacity: 0;
+    visibility: visible;
+  }
+
+  to {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+@keyframes home-return-phone {
+  from {
+    opacity: 0.001;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes voice-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+#voice-stage[data-status="listening"] #voice-orb,
+#voice-stage[data-status="speaking"] #voice-orb {
+  animation: orb-form 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes orb-form {
+  from {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+#voice-stage[data-status="muted"] #voice-orb {
+  animation: orb-mute 160ms ease both;
+}
+
+@keyframes orb-mute {
+  from {
+    opacity: 0.35;
+    transform: scale(0.72);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1.0);
+  }
+}
+
+#voice-wave[data-kind="bars"] rect {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bar-pulse 900ms ease-in-out infinite;
+}
+
+@keyframes bar-pulse {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+
+  50% {
+    transform: scaleY(0.72);
+  }
+}
+
+@media (min-width: 769px) {
+  #account-menu {
+    transition:
+      opacity 30ms linear,
+      transform 30ms linear;
+  }
+
+  .settings-layer {
+    transition: opacity 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .settings-dialog {
+    transition:
+      opacity 150ms ease,
+      transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .settings-layer.motion-leave,
+  .settings-layer.motion-leave .settings-dialog {
+    transition:
+      opacity 100ms ease-in,
+      transform 100ms ease-in;
+  }
+
+  .settings-layer.motion-enter .settings-dialog,
+  .settings-layer.motion-leave .settings-dialog {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+@media (max-width: 768px) {
+  #account-menu {
+    transition:
+      opacity 120ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+      visibility 0s linear 0s;
+  }
+
+  .settings-layer {
+    transition: opacity 180ms ease-out;
+  }
+
+  .settings-layer.motion-leave,
+  .settings-layer.motion-leave .settings-dialog {
+    transition: opacity 200ms ease-in;
+  }
+
+  .settings-layer.motion-enter .settings-dialog,
+  .settings-layer.motion-leave .settings-dialog {
+    opacity: 0;
+    transform: none;
+  }
+}
+
+@media (min-width: 769px) {
+  #sidebar {
+    transition:
+      width 170ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 110ms ease,
+      visibility 0s linear 0s;
+  }
+
+  #app[data-sidebar="collapsed"] #sidebar {
+    opacity: 0;
+    transition:
+      opacity 90ms ease,
+      width 80ms ease 70ms,
+      visibility 0s linear 150ms;
+  }
+}
+
+@media (max-width: 768px) {
+  #sidebar {
+    transition: transform 100ms ease-in;
+  }
+
+  #app[data-drawer="closed"] #sidebar {
+    pointer-events: none;
+  }
+
+  #app[data-drawer="open"] #sidebar {
+    transition: transform 165ms cubic-bezier(0.22, 1, 0.36, 1) 90ms;
+  }
+
+  #backdrop {
+    display: block;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 100ms ease-in;
+  }
+
+  #app[data-drawer="open"] #backdrop {
+    opacity: 1;
+    pointer-events: auto;
+    transition: opacity 130ms ease;
+  }
+
+}
+
+@media (max-width: 768px) {
+  #voice-stage {
+    animation-duration: 160ms;
+  }
+
+  #composer[data-voice]:not([data-voice="error"]) #voice-wave {
+    animation-duration: 160ms;
+    animation-timing-function: ease-out;
+  }
+
+  #chat.voice-return #home-header,
+  #chat.voice-return #suggestions {
+    animation: home-return-phone 100ms ease-out 0ms both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+:root[data-reduce-motion="true"] *,
+:root[data-reduce-motion="true"] *::before,
+:root[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
+}
