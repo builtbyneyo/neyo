@@ -5,14 +5,17 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import http from "node:http";
 import { createNeyoServer } from "../server/index.mjs";
+import { storedToolFailed } from "../public/live.js";
+import { openCdpPage } from "./browser-harness.mjs";
 
 const BASE = process.env.P4_HERMES_BASE_URL || "";
 const KEY = process.env.P4_HERMES_API_KEY || "";
 const WEBAPP = process.env.P4_HERMES_WEBAPP_URL || "";
 const WEBAPP_TOKEN = process.env.P4_HERMES_WEBAPP_TOKEN || "";
 const ENABLED = Boolean(BASE && KEY && process.env.P4_SCRIPTED_REAL === "1");
-const listen = (s) => new Promise((r) => s.listen(0, "127.0.0.1", r));
+const listen = (s, port = 0) => new Promise((r, reject) => { s.once("error", reject); s.listen(port, "127.0.0.1", () => { s.off("error", reject); r(); }); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function freePort() {
@@ -143,6 +146,54 @@ test("scripted real Hermes: clarify answered immediately, two subagents finish, 
   assert.ok(tool, "browser tool result stored");
   const content = String(tool.content || "");
   assert.match(content, /untrusted_tool_result|ERR_CONNECTION_REFUSED|chrome-error|error/i);
+  assert.match(content, /chrome-error:\/\//);
+  assert.equal(storedToolFailed(tool.tool_name, content), true);
+
+  const normalPage = http.createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end("<html><head><title>Network errors explained ERR_CONNECTION_REFUSED</title></head><body>ERR_CONNECTION_REFUSED. This site can't be reached. Chrome uses chrome-error://chromewebdata/.</body></html>");
+  });
+  let ownsPage = false;
+  try {
+    await listen(normalPage, 19877);
+    ownsPage = true;
+  } catch (e) {
+    if (e.code !== "EADDRINUSE") throw e;
+    ownsPage = false;
+  }
+  t.after(() => { if (ownsPage) { normalPage.closeAllConnections?.(); normalPage.close(); } });
+  const normal = await startTurn(base, "BROWSE_OK_SCRIPT");
+  const normalSession = await waitFor(() => (normal.text().match(/"sessionId":"([^"]+)"/) || [])[1], "normal browser session");
+  created.push(normalSession);
+  const normalApproval = await waitFor(async () => {
+    const data = await fetch(base + "/api/chat/sessions/" + encodeURIComponent(normalSession) + "/controls").then((r) => r.json());
+    return (data.controls || []).find((c) => c.kind === "approval") || (normal.text().includes("neyo.end") ? "done" : null);
+  }, "normal browser approval or end", 20000);
+  if (normalApproval !== "done") {
+    const ok = await fetch(base + "/api/chat/sessions/" + encodeURIComponent(normalSession) + "/approvals/" + encodeURIComponent(normalApproval.promptId), {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ choice: "once" }),
+    });
+    assert.equal(ok.status, 200, await ok.text());
+  }
+  await normal.done;
+  const normalHistory = await fetch(base + "/hermes/api/sessions/" + encodeURIComponent(normalSession) + "/messages?order=latest&limit=500").then((r) => r.json());
+  const normalTool = (normalHistory.data || []).find((m) => m.role === "tool" && /browser/i.test(String(m.tool_name || "")));
+  assert.ok(normalTool, "normal browser tool result stored");
+  assert.equal(storedToolFailed(normalTool.tool_name, String(normalTool.content || "")), false);
+
+  const page = await openCdpPage(base, 1280, 800, t);
+  try {
+    for (const [sid, expected] of [[browseSession, "failed"], [normalSession, "done"]]) {
+      const row = ".session-row[data-id=\"" + sid + "\"] .session";
+      await waitFor(() => page.evalJs("Boolean(document.querySelector(" + JSON.stringify(row) + "))"), "browser chat row");
+      await page.evalJs("document.querySelector(" + JSON.stringify(row) + ").click()");
+      await waitFor(() => page.evalJs("document.getElementById(\"messages\")?.dataset.sessionId === " + JSON.stringify(sid)), "browser chat opened");
+      const state = await waitFor(() => page.evalJs("[...document.querySelectorAll(\"#messages .tool-step\")].find(e => /browser/i.test(e.dataset.tool || \"\"))?.dataset.state || null"), "browser tool state");
+      assert.equal(state, expected);
+    }
+  } finally {
+    await page.close();
+  }
 });
 
 test("scripted real Hermes: approval restored after Neyo restart can be answered and chat stays usable", { skip: !ENABLED, timeout: 180000 }, async (t) => {

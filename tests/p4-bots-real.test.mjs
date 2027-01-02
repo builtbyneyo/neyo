@@ -142,7 +142,7 @@ test("real Hermes 5b: named bot creates, stores its own chats and soul, separate
     assert.equal(wrong.status, 401);
   });
 
-  await t.test("P4-C056 real Hermes browser opens named bot history and bot settings", async () => {
+  await t.test("P4-R23 P4-R24 real Hermes browser opens named bot history and bot settings", async () => {
     assert.ok(sessionId);
     page = await openCdpPage(base, 1280, 800, t);
     await until(() => page.evalJs("Boolean(document.querySelector(\"#bots\")) && document.querySelectorAll(\".bot-row\").length > 0"), "bots");
@@ -167,7 +167,7 @@ test("real Hermes 5b: named bot creates, stores its own chats and soul, separate
     page = null;
   });
 
-  await t.test("P4-RC08 deleting the named-bot chat removes it from Hermes", async () => {
+  await t.test("Deleting the named-bot chat removes it from Hermes", async () => {
     assert.ok(sessionId);
     const del = await api("DELETE", "/api/chat/sessions/" + sessionId);
     assert.ok(del.status >= 200 && del.status < 300, JSON.stringify(del));

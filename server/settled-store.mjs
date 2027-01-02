@@ -70,8 +70,8 @@ export function persistSettled(store) {
   try {
     fs.mkdirSync(path.dirname(fileOf(cs.persistConfig)), { recursive: true });
     const target = fileOf(cs.persistConfig);
-    fs.writeFileSync(target + ".tmp", JSON.stringify(rows));
-    fs.renameSync(target + ".tmp", target);
+    fs.writeFileSync(target + ".writing", JSON.stringify(rows));
+    fs.renameSync(target + ".writing", target);
   } catch {}
 }
 
