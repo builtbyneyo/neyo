@@ -71,21 +71,15 @@ function toolsHost(article) {
 }
 
 const keptCards = new Map();
-const STORE_PREFIX = "neyo.settledCards.";
-
-function readSavedCards(sessionId) {
-  if (!sessionId) return [];
+function clearSettledCardSnapshots() {
   try {
-    const raw = localStorage.getItem(STORE_PREFIX + sessionId);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch { return []; }
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith("neyo.settledCards.")) localStorage.removeItem(key);
+    }
+  } catch {}
 }
-
-function writeSavedCards(sessionId, items) {
-  if (!sessionId) return;
-  try { localStorage.setItem(STORE_PREFIX + sessionId, JSON.stringify(items.slice(-20))); } catch {}
-}
+clearSettledCardSnapshots();
 
 function buildSettledCardNode(rec) {
   const card = document.createElement("section");
@@ -124,7 +118,6 @@ function buildSettledCardNode(rec) {
 export function rememberAgentCards(sessionId, root) {
   if (!sessionId || !root) return;
   const list = keptCards.get(sessionId) || [];
-  const saved = readSavedCards(sessionId);
   for (const card of root.querySelectorAll(".agent-card")) {
     if (card.dataset.state !== "settled") continue;
     const id = card.dataset.promptId || "";
@@ -133,25 +126,8 @@ export function rememberAgentCards(sessionId, root) {
     const prev = id ? list.findIndex((entry) => entry.id === id) : list.findIndex((entry) => entry.node === card);
     if (prev >= 0) list[prev] = item;
     else list.push(item);
-    const label = card.querySelector(".agent-card-status")?.textContent || "";
-    if (id && label) {
-      const snap = {
-        promptId: id,
-        kind: card.dataset.kind || "approval",
-        title: card.querySelector(".agent-card-title")?.textContent || "",
-        description: card.querySelector(".agent-card-desc")?.textContent || "",
-        command: card.querySelector(".agent-card-code")?.textContent || "",
-        label,
-        userTurnIndex: turn.userTurnIndex,
-        userMessageId: turn.userMessageId,
-      };
-      const si = saved.findIndex((entry) => entry.promptId === id);
-      if (si >= 0) saved[si] = snap;
-      else saved.push(snap);
-    }
   }
   if (list.length) keptCards.set(sessionId, list);
-  if (saved.length) writeSavedCards(sessionId, saved);
 }
 
 export function restoreAgentCards(sessionId, messagesEl, serverSettled = []) {
@@ -163,7 +139,7 @@ export function restoreAgentCards(sessionId, messagesEl, serverSettled = []) {
     const host = findOrCreateTurnHost(messagesEl, item);
     if (host) cardsHost(host).appendChild(item.node);
   }
-  const combined = [...(Array.isArray(serverSettled) ? serverSettled : []), ...readSavedCards(sessionId)];
+  const combined = Array.isArray(serverSettled) ? serverSettled : [];
   for (const rec of combined) {
     const id = String(rec?.promptId || rec?.id || "");
     if (!id || messagesEl.querySelector('.agent-card[data-prompt-id="' + CSS.escape(id) + '"]')) continue;

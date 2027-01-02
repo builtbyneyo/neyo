@@ -89,7 +89,7 @@ export async function loadSidebar(fetchJson) {
   } catch {
     bots = [];
   }
-  renderBots();
+  // Bot rows are rendered by bots.js from Hermes profiles.
 }
 
 export function initSidebar(onChatsToggle) {

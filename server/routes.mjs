@@ -1,3 +1,4 @@
+import { profileForSession, rememberSessionProfile, setRequestProfile, validProfile, currentProfile } from "./profile-scope.mjs";
 import { EFFORTS, MODEL_ID, SESSION_ID, TURN_ID, hermesJson, hermesStatus } from "./hermes.mjs";
 import { hermesDefaultModel, knownModels, setDefaultModel } from "./defaults.mjs";
 import { handleChatRoutes } from "./chat-routes.mjs";
@@ -39,7 +40,8 @@ function onlyKeys(value, allowed) {
 }
 
 function validateChat(body) {
-  if (!onlyKeys(body, ["turnId", "sessionId", "message", "model", "reasoningEffort", "attachmentIds", "draftScope"])) return "unknown_field";
+  if (!onlyKeys(body, ["turnId", "sessionId", "message", "model", "reasoningEffort", "attachmentIds", "draftScope", "profile"])) return "unknown_field";
+    if (body.profile !== undefined && body.profile !== null && body.profile !== "" && body.profile !== "default" && !validProfile(body.profile)) return "invalid_profile";
   if (typeof body.turnId !== "string" || !TURN_ID.test(body.turnId)) return "invalid_turn_id";
   if (body.sessionId !== undefined && body.sessionId !== null && (typeof body.sessionId !== "string" || !SESSION_ID.test(body.sessionId))) return "invalid_session_id";
   const hasAtts = Array.isArray(body.attachmentIds) && body.attachmentIds.length > 0;
@@ -99,6 +101,9 @@ export async function handleApi(req, res, config, store, url) {
     if (!resolved.ok) return json(res, resolved.status, { error: resolved.error, message: resolved.message }), true;
     if (carried.length) store.attachments.consumeRewound(body.value.sessionId);
     store.attachments?.reserve(attIds);
+    const requested = typeof body.value.profile === "string" ? body.value.profile : "";
+    if (body.value.sessionId) setRequestProfile(profileForSession(config, body.value.sessionId));
+    else if (requested === "default" || validProfile(requested)) setRequestProfile(requested);
     const input = { ...body.value, message: body.value.message.trim(), sessionId: body.value.sessionId || null, model: body.value.model || "", attachmentIds: attIds, attachments: resolved.items };
     let result;
     try {

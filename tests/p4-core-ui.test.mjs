@@ -6,6 +6,7 @@ import path from "node:path";
 import { launchChrome, closeChrome } from "./chrome-helper.mjs";
 import { createServer } from "node:http";
 import { createNeyoServer } from "../server/index.mjs";
+import { attachCdp } from "./cdp-send.mjs";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const chromePath = process.env.CHROME_PATH || [
@@ -131,16 +132,22 @@ test("chunk 1 chat UI", { timeout: 120000 }, async (t) => {
         else resolve(message.result);
       }
     });
-    const send = (method, params = {}) => new Promise((resolve, reject) => {
-      const id = ++seq;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
+    const send = attachCdp(ws);
     async function ev(fn, arg) {
       const expression = "(" + fn.toString() + ")(" + JSON.stringify(arg ?? null) + ")";
-      const result = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-      if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
-      return result.result.value;
+      let last = null;
+      for (let attempt = 0; attempt < 8; attempt++) {
+        try {
+          const result = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+          if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+          return result.result.value;
+        } catch (error) {
+          last = error;
+          if (!/navigated or closed|Inspected target/i.test(String(error && error.message))) throw error;
+          await sleep(80);
+        }
+      }
+      throw last;
     }
     const viewport = (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 768 });
     await send("Page.enable");

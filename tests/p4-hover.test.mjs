@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createNeyoServer } from "../server/index.mjs";
 import { launchChrome, closeChrome } from "./chrome-helper.mjs";
+import { attachCdp } from "./cdp-send.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const listen = (s) => new Promise((r) => s.listen(0, "127.0.0.1", () => r(s.address().port)));
@@ -63,11 +64,7 @@ test("hover keeps size and position of controls on approved screens", { timeout:
         if (m.error) p.rej(new Error(m.error.message)); else p.res(m.result);
       }
     });
-    const send = (method, params = {}) => new Promise((res, rej) => {
-      const id = ++seq;
-      pending.set(id, { res, rej });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
+    const send = attachCdp(ws);
     const evalJs = async (expression) => {
       const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);

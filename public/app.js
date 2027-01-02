@@ -1,3 +1,6 @@
+import { initBots, loadBots, activeBotId } from "./bots.js";
+import { initMemorySettings, openBotSettings, setMemoryProfile } from "./memory-settings.js";
+import { initMemoryCards } from "./memory-cards.js";
 import "./overlay-stack.js";
 import { initTheme } from "./theme.js";
 import { initShell } from "./shell.js";
@@ -162,7 +165,7 @@ const messageHandlers = {
 
 const historyHelpers = { thought: addThought, tools: addStoredTools, handlers: messageHandlers };
 
-function draftKey() { return currentSessionId || "new"; }
+function draftKey() { const bot = document.documentElement.dataset.bot || "default"; return currentSessionId || (bot === "default" ? "new" : "new:" + bot); }
 function showError(text) { if (errorEl) errorEl.textContent = text || ""; }
 function setConnected(value, label) {
   if (statusDot) statusDot.dataset.connected = value ? "true" : "false";
@@ -376,6 +379,15 @@ document.addEventListener("neyo:model", async (event) => {
 initTheme();
 initChat();
 initSidebar(() => chatList.render());
+initBots({
+  openSession: (id) => selectSession(id),
+  newChat: () => startNewChat(),
+  reloadChats: () => chatList.load(),
+  openBotSettings,
+  saveDraft,
+});
+initMemorySettings();
+initMemoryCards();
 loadHealth();
 loadModels();
 loadSidebar(fetchJson);

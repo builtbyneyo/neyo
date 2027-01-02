@@ -6,6 +6,7 @@ import path from "node:path";
 import { createNeyoServer } from "../server/index.mjs";
 import { attachMutationSocket } from "./mock-mutation-socket.mjs";
 import { closeChrome, launchChrome } from "./chrome-helper.mjs";
+import { attachCdp, waitForSocketOpen } from "./cdp-send.mjs";
 
 export const PNG_1X1_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const UPDATE = "PATCH";
@@ -161,25 +162,10 @@ export async function openCdpPage(url, width, height, t, initScript = "") {
   t?.after(async () => { try { ws?.close(); } catch {} await closeChrome(launched); });
   let page = null;
   for (let i = 0; i < 60 && !page; i++) { const list = await fetch("http://127.0.0.1:" + launched.port + "/json/list").then((r) => r.json()).catch(() => []); page = list.find((p) => p.type === "page"); if (!page) await new Promise((r) => setTimeout(r, 50)); }
+  if (!page || !page.webSocketDebuggerUrl) { await closeChrome(launched); throw new Error("Chrome page missing"); }
   ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
-  let nextId = 1;
-  const pending = new Map();
-  ws.onmessage = (ev) => {
-    const msg = JSON.parse(ev.data);
-    if (msg.id && pending.has(msg.id)) {
-      const { resolve, reject } = pending.get(msg.id);
-      pending.delete(msg.id);
-      if (msg.error) reject(new Error(msg.error.message));
-      else resolve(msg.result);
-    }
-  };
-  ws.onclose = () => { for (const { reject } of pending.values()) reject(new Error("CDP socket closed")); pending.clear(); };
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
-    const id = nextId++;
-    pending.set(id, { resolve, reject });
-    ws.send(JSON.stringify({ id, method, params }));
-  });
+  await waitForSocketOpen(ws);
+  const send = attachCdp(ws);
   const evalJs = async (expression) => {
     const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text || "JS error");

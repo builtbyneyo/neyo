@@ -1,0 +1,24 @@
+.bots-head { display: flex; align-items: center; justify-content: space-between; padding-right: 4px; }
+#bots-add { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-secondary); }
+#bots-add svg { width: 16px; height: 16px; }
+#bots-add:hover { background: var(--surface-hover); color: var(--text); }
+.bot-row { position: relative; padding: 0; }
+.bot-open { flex: 1; min-width: 0; height: 58px; padding: 0 8px 0 10px; display: flex; align-items: center; gap: 10px; text-align: left; color: var(--text); border-radius: 12px; }
+.bot-row[aria-current="true"] { background: var(--surface-hover); }
+.bot-more { opacity: 0; }
+.bot-row:hover .bot-more, .bot-row:focus-within .bot-more { opacity: 1; }
+.bots-error { padding: 8px 10px; color: var(--text-muted); font-size: 13px; }
+.bots-error button { margin-top: 6px; }
+.bot-settings-field { width: 100%; min-height: 200px; font-size: 14px; line-height: 20px; resize: vertical; }
+.bot-settings-actions, .memory-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.bot-settings-actions button, .memory-actions button, .memory-pending button { height: 36px; border-radius: 10px; padding: 0 14px; }
+.bot-settings-error, .memory-error { color: var(--danger); font-size: 13px; margin-top: 8px; }
+.memory-profile { color: var(--text-muted); font-size: 13px; margin: 4px 0 12px; }
+.memory-text { white-space: pre-wrap; font-size: 14px; line-height: 20px; color: var(--text); }
+.memory-empty { color: var(--text-muted); font-size: 14px; line-height: 20px; }
+.memory-group[data-loading="true"] { opacity: 0.55; }
+.memory-pending-item { padding: 12px 0; border-bottom: 1px solid var(--border); }
+@media (max-width: 768px) {
+  .bot-settings-field, #chat-dialog-input { font-size: 16px; }
+  .bot-row .bot-more { opacity: 1; pointer-events: auto; }
+}

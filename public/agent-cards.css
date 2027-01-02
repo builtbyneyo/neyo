@@ -4,6 +4,7 @@
 }
 
 .agent-cards:empty,
+#messages:has(.agent-card[data-state="pending"]) .live-reply > .thinking,
 .message:has(.agent-card[data-state="pending"]) > .thinking {
   display: none;
 }

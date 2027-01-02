@@ -7,6 +7,7 @@ import path from "node:path";
 import { createNeyoServer } from "../server/index.mjs";
 import { launchChrome, closeChrome } from "./chrome-helper.mjs";
 import { attachMutationSocket } from "./mock-mutation-socket.mjs";
+import { attachCdp } from "./cdp-send.mjs";
 
 const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -131,11 +132,7 @@ async function openCdp(t, options = {}) {
     }
   });
   ws.addEventListener("close", () => { for (const p of pending.values()) p.rej(new Error("CDP socket closed")); pending.clear(); });
-  const send = (method, params = {}) => new Promise((res, rej) => {
-    const id = ++seq;
-    pending.set(id, { res, rej });
-    ws.send(JSON.stringify({ id, method, params }));
-  });
+  const send = attachCdp(ws);
   const evalJs = async (expression) => {
     const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);

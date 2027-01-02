@@ -242,7 +242,8 @@ export function createChatList(opts) {
   async function load() {
     if (sessionsEl && !sessionsEl.childElementCount) sessionsEl.dataset.loading = "true";
     try {
-      const payload = await fetchJson("/api/chat/sessions?limit=200");
+      const bot = document.documentElement.dataset.bot || "default";
+      const payload = await fetchJson("/api/chat/sessions?limit=200" + (bot !== "default" ? "&profile=" + encodeURIComponent(bot) : ""));
       allSessions = normalize(payload);
       render();
       refreshEmptyCount();

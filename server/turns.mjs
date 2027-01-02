@@ -1,3 +1,4 @@
+import { rememberSessionProfile, scopedHermes, currentProfile } from "./profile-scope.mjs";
 import { recordTurnEvent, settleSessionControlsOnStop, startRunControlObserver } from "./agent-controls.mjs";
 import { DEFAULT_TONE, hermesHeaders, hermesJson, redact } from "./hermes.mjs";
 import { hermesDefaultModel } from "./defaults.mjs";
@@ -160,6 +161,7 @@ async function runTurnSteps(config, store, turn, input) {
         return finish(turn, "failed");
       }
       turn.sessionId = id;
+      rememberSessionProfile(config, id, currentProfile());
       store.bySession.set(id, turn.id);
       push(turn, "neyo.session", { sessionId: id });
     }
@@ -213,9 +215,16 @@ async function runTurnSteps(config, store, turn, input) {
     if (input.model) body.model = input.model;
     if (input.reasoningEffort) body.model_options = { reasoning: input.reasoningEffort === "none" ? { enabled: false } : { enabled: true, effort: input.reasoningEffort } };
     turn.stopObserver = startRunControlObserver(config, store, turn, push);
-    const response = await fetch(config.hermesBaseUrl + upstreamPath(config, "/api/sessions/" + encodeURIComponent(turn.sessionId) + "/chat/stream"), {
+    const scoped = await scopedHermes(config);
+    if (!scoped.ok) {
+      turn.error = "This bot is not ready for chat.";
+      push(turn, "neyo.error", { message: turn.error, stored: false });
+      return finish(turn, "failed");
+    }
+    const upstreamConfig = scoped.config;
+    const response = await fetch(upstreamConfig.hermesBaseUrl + upstreamPath(config, "/api/sessions/" + encodeURIComponent(turn.sessionId) + "/chat/stream"), {
       method: "POST",
-      headers: hermesHeaders(config, { "Content-Type": "application/json", Accept: "text/event-stream" }),
+      headers: hermesHeaders(upstreamConfig, { "Content-Type": "application/json", Accept: "text/event-stream" }),
       body: JSON.stringify(body),
       redirect: "manual",
       signal: AbortSignal.any([turn.controller.signal, AbortSignal.timeout(config.upstreamTimeoutMs)]),

@@ -5,6 +5,7 @@ import { rm } from "node:fs/promises";
 import { launchChrome, closeChrome } from "./chrome-helper.mjs";
 import { createServer } from "node:http";
 import { createNeyoServer } from "../server/index.mjs";
+import { attachCdp } from "./cdp-send.mjs";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const chromePath = process.env.CHROME_PATH || [
@@ -58,11 +59,7 @@ test("settings interactions and layout", { timeout: 60000 }, async (t) => {
         else resolve(message.result);
       }
     });
-    const send = (method, params = {}) => new Promise((resolve, reject) => {
-      const id = ++seq;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
+    const send = attachCdp(ws);
     async function ev(fn, arg) {
       const expression = "(" + fn.toString() + ")(" + JSON.stringify(arg ?? null) + ")";
       const result = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });

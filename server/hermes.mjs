@@ -1,3 +1,4 @@
+import { cachedProfileKeys, scopedHermes } from "./profile-scope.mjs";
 import { readFileSync } from "node:fs";
 import { publicResponse, rowsOf, translateBody, upstreamPath } from "./branch-state.mjs";
 import path from "node:path";
@@ -33,10 +34,16 @@ export function hermesHeaders(config, extra = {}) {
 }
 
 export function redact(config, text) {
-  return config.hermesApiKey ? String(text).split(config.hermesApiKey).join("[redacted]") : String(text);
+  let out = String(text);
+  const keys = [config.hermesApiKey, ...cachedProfileKeys()].filter(Boolean).sort((a, b) => b.length - a.length);
+  for (const key of keys) out = out.split(key).join("[redacted]");
+  return out;
 }
 
 export async function hermesJson(config, method, requestPath, body, timeoutMs = 20000, raw = false) {
+  const scoped = await scopedHermes(config);
+  if (!scoped.ok) return { status: scoped.status || 502, data: { error: scoped.error || "profile_unavailable" } };
+  config = scoped.config;
   try {
     const response = await fetch(config.hermesBaseUrl + (raw ? requestPath : upstreamPath(config, requestPath)), {
       method,

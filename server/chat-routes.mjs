@@ -1,3 +1,6 @@
+import { forgetSettledSessions } from "./settled-store.mjs";
+import { currentProfile, profileForSession, rememberSessionProfile, runWithProfileStore, setRequestProfile, validProfile } from "./profile-scope.mjs";
+import { listProfileSessions } from "./bots.mjs";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -180,7 +183,13 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
 
   if (p === "/api/chat/sessions") {
     if (req.method === "GET") {
-      if (!query(url, ["limit"])) return json(res, 400, { error: "invalid_query" }), true;
+      if (!query(url, ["limit", "profile"])) return json(res, 400, { error: "invalid_query" }), true;
+      const profile = url.searchParams.get("profile") || "default";
+      if (profile !== "default") {
+        if (!validProfile(profile)) return json(res, 400, { error: "invalid_profile" }), true;
+        const scoped = await listProfileSessions(config, profile);
+        return json(res, scoped.status, scoped.data ?? { error: "hermes_error" }), true;
+      }
       const r = await listAllSessions(config);
       return json(res, r.status, r.data ?? { error: "hermes_error" }), true;
     }
@@ -188,9 +197,14 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
       if (!query(url, [])) return json(res, 400, { error: "invalid_query" }), true;
       const body = await readJson(req, 4096);
       if (body.error) return json(res, body.error, { error: "invalid_body" }), true;
-      if (!onlyKeys(body.value, ["title"])) return json(res, 400, { error: "invalid_body" }), true;
+      if (!onlyKeys(body.value, ["title", "profile"])) return json(res, 400, { error: "invalid_body" }), true;
+      const profile = typeof body.value.profile === "string" && body.value.profile ? body.value.profile : "default";
+      if (profile !== "default" && !validProfile(profile)) return json(res, 400, { error: "invalid_profile" }), true;
+      setRequestProfile(profile);
       const title = typeof body.value.title === "string" ? body.value.title.trim().slice(0, 200) : "";
       const r = await hermesJson(config, "POST", "/api/sessions", title ? { title } : {});
+      const id = r.data?.session?.id || r.data?.session_id || r.data?.id;
+      if (id) rememberSessionProfile(config, id, currentProfile());
       return json(res, r.status, r.data ?? { error: "hermes_error" }), true;
     }
     return json(res, 405, { error: "method_not_allowed" }), true;
@@ -228,12 +242,14 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
       if (d.status >= 200 && d.status < 300) {
         deleted++;
         store?.attachments?.deleteForSession(id);
+        forgetSettledSessions(store, [id]);
       }
     }
     return json(res, 200, { deleted }), true;
   }
 
   if (p === "/api/chat/sessions/bulk-delete") {
+    // Named-profile chats are deleted through their own profile below.
     if (req.method !== "POST") return json(res, 405, { error: "method_not_allowed" }), true;
     const body = await readJson(req, 32768);
     if (body.error) return json(res, body.error, { error: "invalid_body" }), true;
@@ -244,15 +260,16 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
     if (ids.length > 200 || ids.some((id) => !SESSION_ID.test(id))) {
       return json(res, 400, { error: "invalid_session_ids" }), true;
     }
-    if (webappConfigured(config)) {
+    const hasNamedProfiles = ids.some((id) => profileForSession(config, id) !== "default");
+    if (webappConfigured(config) && !hasNamedProfiles) {
       const r = await webappJson(config, "POST", "/api/sessions/bulk-delete", { session_ids: ids });
-      if (r.status >= 200 && r.status < 300) return json(res, 200, r.data ?? { deleted: ids.length }), true;
+      if (r.status >= 200 && r.status < 300) { forgetSettledSessions(store, ids); return json(res, 200, r.data ?? { deleted: ids.length }), true; }
     }
     const deletedIds = [];
     const failedIds = [];
     for (const id of ids) {
-      const d = await hermesJson(config, "DELETE", "/api/sessions/" + encodeURIComponent(id));
-      if (d.status >= 200 && d.status < 300) deletedIds.push(id);
+      const d = await runWithProfileStore(() => { setRequestProfile(profileForSession(config, id)); return hermesJson(config, "DELETE", "/api/sessions/" + encodeURIComponent(id)); });
+      if (d.status >= 200 && d.status < 300) { deletedIds.push(id); forgetSettledSessions(store, [id]); }
       else failedIds.push(id);
     }
     return json(res, failedIds.length === ids.length ? 502 : 200, { deleted: deletedIds.length, deleted_ids: deletedIds, failed_ids: failedIds }), true;
@@ -282,7 +299,7 @@ export async function handleChatRoutes(req, res, config, url, { json, onlyKeys, 
         const rec = await resolveUnknownExecutions(config, id);
         if (rec.resolved > 0) r = await hermesJson(config, "DELETE", "/api/sessions/" + encodeURIComponent(id));
       }
-      if (r.status >= 200 && r.status < 300) store?.attachments?.deleteForSession(id);
+      if (r.status >= 200 && r.status < 300) { store?.attachments?.deleteForSession(id); forgetSettledSessions(store, [id]); }
       return json(res, r.status, r.data ?? { error: "hermes_error" }), true;
     }
     return json(res, 405, { error: "method_not_allowed" }), true;

@@ -3,9 +3,14 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { listBots, localUser } from "./sidebar.mjs";
+import { localUser } from "./sidebar.mjs";
+import { listHermesProfiles } from "./bots.mjs";
+import { handleBotRoutes } from "./bots.mjs";
+import { handleMemoryRoutes } from "./memory.mjs";
+import { profileForSession, runWithProfileStore, scopedHermes, setRequestProfile, validProfile } from "./profile-scope.mjs";
 import { handleApi } from "./routes.mjs";
 import { createTurnStore } from "./turns.mjs";
+import { attachSettledPersistence } from "./settled-store.mjs";
 import { createDefaults } from "./defaults.mjs";
 import { createAttachmentStore } from "./attachments.mjs";
 import { redactSecrets, secretList } from "./redact.mjs";
@@ -125,8 +130,11 @@ async function proxy(req, res, config, rawPath, search) {
     if (!trim.ok) return sendJson(res, 502, { error: "branch_trim_failed" });
   }
 
+  const scoped = await scopedHermes(config);
+  if (!scoped.ok) return sendJson(res, scoped.status || 502, { error: scoped.error || "profile_unavailable" });
+  const upstreamConfig = scoped.config;
   const headers = { Accept: "application/json" };
-  if (config.hermesApiKey) headers.Authorization = "Bearer " + config.hermesApiKey;
+  if (upstreamConfig.hermesApiKey) headers.Authorization = "Bearer " + upstreamConfig.hermesApiKey;
   if (req.headers["content-type"]) headers["Content-Type"] = req.headers["content-type"];
   const hasBody = req.method !== "GET" && body.length > 0;
 
@@ -134,7 +142,7 @@ async function proxy(req, res, config, rawPath, search) {
   let type;
   let text;
   try {
-    const upstream = await fetch(config.hermesBaseUrl + mapBranchPath(config, upstreamPath) + search, {
+    const upstream = await fetch(upstreamConfig.hermesBaseUrl + mapBranchPath(config, upstreamPath) + search, {
       method: req.method,
       headers,
       body: hasBody ? body : undefined,
@@ -187,11 +195,16 @@ export function createNeyoServer(options = {}) {
   const config = loadConfig(options);
   config.dataDir = options.dataDir || path.join(rootDir, "data");
   const turns = createTurnStore();
+  attachSettledPersistence(turns, config);
   turns.defaults = createDefaults(options.dataDir || path.join(rootDir, "data"));
   turns.attachments = createAttachmentStore(config.dataDir);
-  const server = createServer((req, res) => {
+  const server = createServer((req, res) => runWithProfileStore(() => {
     guardResponse(res, config);
     const url = new URL(req.url || "/", "http://localhost");
+    const queryProfile = url.searchParams.get("profile") || "";
+    const sessionMatch = url.pathname.match(/^\/api\/chat\/sessions\/([^/]+)/) || url.pathname.match(/^\/hermes\/api\/sessions\/([^/]+)/);
+    if (sessionMatch) setRequestProfile(profileForSession(config, decodeURIComponent(sessionMatch[1])));
+    else if (queryProfile === "default" || validProfile(queryProfile)) setRequestProfile(queryProfile);
     let work;
     if (url.pathname === "/api/version") {
       work = Promise.resolve(req.method === "GET"
@@ -199,8 +212,13 @@ export function createNeyoServer(options = {}) {
         : sendJson(res, 405, { error: "method_not_allowed" }));
     } else if (url.pathname === "/api/sidebar") {
       work = Promise.resolve(req.method === "GET"
-        ? sendJson(res, 200, { user: localUser(config), bots: listBots(config) })
+        ? listHermesProfiles(config).then((listed) => sendJson(res, 200, { user: localUser(config), bots: listed.status === 200 ? listed.data.bots : [], botsError: listed.status !== 200 }))
         : sendJson(res, 405, { error: "method_not_allowed" }));
+    } else if (url.pathname === "/api/bots" || url.pathname.startsWith("/api/bots/")) {
+      work = (async () => {
+        const handled = await handleMemoryRoutes(req, res, config, url, sendJson) || await handleBotRoutes(req, res, config, url, sendJson);
+        if (!handled) sendJson(res, 404, { error: "not_found" });
+      })();
     } else if (url.pathname.startsWith("/api/hermes/") || url.pathname.startsWith("/api/chat") || url.pathname.startsWith("/api/speech/")) {
       work = handleApi(req, res, config, turns, url);
     } else if (url.pathname === "/hermes" || url.pathname.startsWith("/hermes/")) {
@@ -212,7 +230,7 @@ export function createNeyoServer(options = {}) {
       if (!res.headersSent) sendJson(res, 500, { error: "internal_error" });
       else res.end();
     });
-  });
+  }));
   const baseClose = server.close.bind(server);
   server.close = (cb) => {
     server.closeAllConnections?.();

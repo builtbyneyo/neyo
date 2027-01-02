@@ -21,6 +21,7 @@ export function storedToolFailed(name, result) {
         if (obj.error) return true;
         if (obj.ok === false || obj.status === "error") return true;
         if (typeof obj.url === "string" && /^chrome-error:\/\//i.test(obj.url.trim())) return true;
+        if (typeof obj.output === "string" && /(?:^|[\s{,])['"]?url['"]?\s*:\s*['"]chrome-error:\/\//i.test(obj.output)) return true;
         return false;
       }
     } catch {}

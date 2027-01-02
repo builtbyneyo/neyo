@@ -75,10 +75,10 @@ export async function closeChrome(chrome, exited) {
   if (chrome?.chrome) { exited = exited || chrome.exited; chrome = chrome.chrome; }
   if (!chrome) return;
   killTree(chrome);
-  if (process.platform !== "win32" && chrome.pid) {
+  if (chrome.pid) {
     const end = Date.now() + 5000;
     while (Date.now() < end) {
-      try { process.kill(-chrome.pid, 0); } catch { break; }
+      try { process.kill(process.platform === "win32" ? chrome.pid : -chrome.pid, 0); } catch { break; }
       await sleep(50);
     }
   }

@@ -131,11 +131,18 @@ test("Chunk 5a retest UI: stopped turn placement, focus retention, thinking hidd
     document.querySelector("#send-btn").click();
   })()`);
   await until(() => page.evalJs(`Boolean(document.querySelector('.agent-card[data-state="pending"]'))`), "pending card");
-  const thinkingDisplay = await page.evalJs(`(() => {
-    const th = document.querySelector('.live-reply .thinking');
-    return th ? getComputedStyle(th).display : "missing";
+  const thinkingNow = await page.evalJs(`(() => {
+    const card = document.querySelector('.agent-card[data-state="pending"]');
+    const live = document.querySelector('.live-reply');
+    const th = live && live.querySelector(':scope > .thinking');
+    return {
+      display: th ? getComputedStyle(th).display : "missing",
+      cardInLive: Boolean(live && card && live.contains(card)),
+      host: card && card.closest(".message") ? card.closest(".message").className : null,
+    };
   })()`);
-  assert.equal(thinkingDisplay, "none", "Thinking spinner must be hidden while a card is pending");
+  const thinkingDisplay = thinkingNow.display;
+  assert.equal(thinkingDisplay, "none", "Thinking spinner must be hidden while a card is pending " + JSON.stringify(thinkingNow));
 
   // Stop the turn while pending
   await page.evalJs(`document.querySelector("#stop-btn, #send-btn").click()`);

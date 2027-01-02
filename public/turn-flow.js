@@ -132,6 +132,7 @@ export function createTurnFlow(ctx) {
         body: JSON.stringify({
           turnId: turn.turnId,
           sessionId: turn.sessionId || undefined,
+          profile: !turn.sessionId && document.documentElement.dataset.bot && document.documentElement.dataset.bot !== "default" ? document.documentElement.dataset.bot : undefined,
           message: turn.message,
           attachmentIds: turn.attachmentIds?.length ? turn.attachmentIds : undefined,
           draftScope: !turn.sessionId && turn.draftScope ? turn.draftScope : undefined,

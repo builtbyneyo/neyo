@@ -2,6 +2,7 @@ import { hermesJson, redact, SESSION_ID } from "./hermes.mjs";
 import { upstreamId } from "./branch-state.mjs";
 import { webappConfigured, webappRpc, webappSessionRpc } from "./webapp.mjs";
 import { isInternalDelegationNotice, loadRecentHistory, subagentsFromHistory } from "./subagent-history.mjs";
+import { attachSettledPersistence, persistSettled, publicSettledLabel } from "./settled-store.mjs";
 
 const PROMPT_ID = /^[A-Za-z0-9_.:-]{1,160}$/;
 const VALID_APPROVAL_CHOICES = new Set(["once", "session", "deny"]);
@@ -98,13 +99,14 @@ function mergeSubagents(prev, live, outcomes, runId) {
   return [...map.values()];
 }
 
-export function ensureControls(store) {
+export function ensureControls(store, config) {
   if (!store.controls) store.controls = createControlStore();
+  if (config) attachSettledPersistence(store, config);
   return store.controls;
 }
 
 export function registerControl(config, store, sessionId, runId, raw) {
-  const cs = ensureControls(store);
+  const cs = ensureControls(store, config);
   const item = normalizeControl(config, sessionId, runId, raw);
   if (!item) return null;
   const key = pKey(item.sessionId, item.promptId);
@@ -118,10 +120,23 @@ export function registerControl(config, store, sessionId, runId, raw) {
 export function settleControl(store, sessionId, promptId, label, extra = {}) {
   const cs = ensureControls(store);
   const key = pKey(sessionId, promptId);
+  const prev = cs.pending.get(key);
   cs.pending.delete(key);
   cs.inflight.delete(key);
-  const record = { promptId: String(promptId), sessionId: String(sessionId), label, settledAt: Date.now(), ...extra };
+  const record = {
+    promptId: String(promptId),
+    sessionId: String(sessionId),
+    label: publicSettledLabel(label),
+    settledAt: Date.now(),
+    kind: extra.kind || prev?.kind || "",
+    command: extra.command || prev?.command || "",
+    description: extra.description || prev?.description || "",
+    question: extra.question || prev?.question || "",
+    ...extra,
+  };
+  record.label = publicSettledLabel(record.label);
   cs.settled.set(key, record);
+  persistSettled(store);
   return record;
 }
 
@@ -170,9 +185,9 @@ export function startRunControlObserver(config, store, turn, push) {
         if (!emitted.has(item.promptId)) { emitted.add(item.promptId); push(turn, "neyo.control", item); }
       }
       for (const pid of [...emitted]) {
-        if (liveIds.has(pid) || ensureControls(store).inflight.has(pKey(sid, pid))) continue;
+        if (liveIds.has(pid) || ensureControls(store, config).inflight.has(pKey(sid, pid))) continue;
         emitted.delete(pid);
-        const cs = ensureControls(store);
+        const cs = ensureControls(store, config);
         const settled = cs.settled.get(pKey(sid, pid));
         cs.pending.delete(pKey(sid, pid));
         push(turn, "neyo.control.settled", { promptId: pid, sessionId: sid, label: settled?.label || "This request is no longer pending" });
@@ -182,7 +197,7 @@ export function startRunControlObserver(config, store, turn, push) {
       const sub = await webappRpc(config, "subagent.list", { session_id: upstreamId(config, sid) }, 5000);
       if (stopped || turn.done) return;
       if (sub.ok && sub.result) {
-        const cs = ensureControls(store);
+        const cs = ensureControls(store, config);
         const live = normalizeSubagents(config, Array.isArray(sub.result.subagents) ? sub.result.subagents : []);
         const items = mergeSubagents(cs.subagents.get(sid) || [], live, sub.result.outcomes, turn.runId || "");
         cs.subagents.set(sid, items);
@@ -200,7 +215,7 @@ function settledForSession(cs, sessionId, rows) {
   const userRows = (Array.isArray(rows) ? rows : []).filter((r) => r?.role === "user" && String(r.content || "").trim() && !isInternalDelegationNotice(r.content));
   const out = [];
   for (const rec of cs.settled.values()) {
-    if (rec.sessionId !== sessionId || !rec.stopped) continue;
+    if (rec.sessionId !== sessionId) continue;
     let userTurnIndex = userRows.length - 1;
     let userMessageId = userRows.length ? String(userRows[userRows.length - 1]?.id || "") : "";
     if (rec.userMessage) {
@@ -218,7 +233,7 @@ function settledForSession(cs, sessionId, rows) {
 }
 
 export async function refreshSessionControls(config, store, sessionId) {
-  const cs = ensureControls(store);
+  const cs = ensureControls(store, config);
   const activeId = store.bySession?.get(sessionId);
   const activeTurn = activeId && store.turns?.get(activeId);
   const livePromptIds = new Set();
@@ -291,7 +306,7 @@ export async function handleAgentControlRoutes(req, res, config, store, url, { j
     if (!onlyKeys(body.value, ["choice"])) return json(res, 400, { error: "invalid_body" }), true;
     const choice = String(body.value.choice || "").toLowerCase();
     if (!VALID_APPROVAL_CHOICES.has(choice)) return json(res, 400, { error: "invalid_choice" }), true;
-    const cs = ensureControls(store);
+    const cs = ensureControls(store, config);
     const key = pKey(sessionId, promptId);
     if (cs.settled.has(key) || cs.inflight.has(key)) return json(res, 409, { error: "already_settled", message: "This request is no longer pending." }), true;
     let item = cs.pending.get(key);
@@ -331,7 +346,7 @@ export async function handleAgentControlRoutes(req, res, config, store, url, { j
     const body = await readJson(req, 16384);
     if (body.error) return json(res, body.error, { error: "invalid_body" }), true;
     if (!onlyKeys(body.value, ["answer", "confirmed"])) return json(res, 400, { error: "invalid_body" }), true;
-    const cs = ensureControls(store);
+    const cs = ensureControls(store, config);
     const key = pKey(sessionId, promptId);
     if (cs.settled.has(key) || cs.inflight.has(key)) return json(res, 409, { error: "already_settled", message: "This request is no longer pending." }), true;
     let item = cs.pending.get(key);
