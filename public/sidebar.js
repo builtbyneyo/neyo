@@ -110,6 +110,13 @@ export function initSidebar(onChatsToggle) {
   document.querySelectorAll("[data-theme-choice]").forEach((item) => {
     item.addEventListener("click", () => setThemePreference(item.dataset.themeChoice));
   });
+  const helpItem = document.querySelector("#menu-help");
+  if (helpItem) {
+    helpItem.addEventListener("click", () => {
+      window.open("https://github.com/builtbyneyo/neyo#readme", "_blank", "noopener,noreferrer");
+      setMenu(false);
+    });
+  }
   document.addEventListener("click", (event) => {
     if (!accountMenu || accountMenu.hidden) return;
     const target = event.target;

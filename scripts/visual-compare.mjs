@@ -33,8 +33,18 @@ const screens = [
   { name: "iphone-dark-home", w: 390, h: 844, theme: "dark" },
   { name: "iphone-light-drawer", w: 390, h: 844, theme: "light", drawer: true },
   { name: "iphone-dark-drawer", w: 390, h: 844, theme: "dark", drawer: true },
+  { name: "desktop-light-focused", w: 1920, h: 1072, theme: "light", focus: true },
+  { name: "desktop-dark-focused", w: 1920, h: 1072, theme: "dark", focus: true },
   { name: "iphone-light-focused", w: 390, h: 844, theme: "light", focus: true },
   { name: "iphone-dark-focused", w: 390, h: 844, theme: "dark", focus: true },
+  { name: "iphone-light-keyboard", w: 390, h: 508, theme: "light", focus: true },
+  { name: "iphone-dark-keyboard", w: 390, h: 508, theme: "dark", focus: true },
+  { name: "iphone-light-typed", w: 390, h: 844, theme: "light", typed: "Write a short Python function that reverses a string, with a one-paragraph explanation." },
+  { name: "iphone-dark-typed", w: 390, h: 844, theme: "dark", typed: "Write a short Python function that reverses a string, with a one-paragraph explanation." },
+  { name: "desktop-light-account-menu", w: 1920, h: 1072, theme: "light", account: true },
+  { name: "desktop-dark-account-menu", w: 1920, h: 1072, theme: "dark", account: true },
+  { name: "iphone-light-account-menu", w: 390, h: 844, theme: "light", drawer: true, account: true },
+  { name: "iphone-dark-account-menu", w: 390, h: 844, theme: "dark", drawer: true, account: true },
 ];
 
 const crcTable = new Uint32Array(256);
@@ -122,6 +132,16 @@ function comparePng(aBuf, bBuf) {
   return { pct: Math.round((mismatched / (w * h)) * 10000) / 100, diffPng: encodeRgbPng(w, h, diff) };
 }
 
+
+function sideBySide(aBuf, bBuf) {
+  const a = decodePng(aBuf), b = decodePng(bBuf);
+  const h = Math.max(a.height, b.height);
+  const w = a.width + b.width;
+  const rgb = Buffer.alloc(w * h * 3, 255);
+  for (let y = 0; y < a.height; y++) rgb.set(a.rgb.subarray(y * a.width * 3, (y + 1) * a.width * 3), y * w * 3);
+  for (let y = 0; y < b.height; y++) rgb.set(b.rgb.subarray(y * b.width * 3, (y + 1) * b.width * 3), (y * w + a.width) * 3);
+  return encodeRgbPng(w, h, rgb);
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function run() {
   if (!chromePath) throw new Error("Chrome not found; set CHROME_PATH");
@@ -167,12 +187,17 @@ async function run() {
         document.documentElement.dataset.theme = ${JSON.stringify(s.theme)};
         if (${Boolean(s.collapse)}) document.querySelector("#sidebar-collapse")?.click();
         if (${Boolean(s.drawer)}) document.querySelector("#sidebar-expand")?.click();
-        if (${Boolean(s.focus)}) document.querySelector("#input")?.focus();
-        if (${JSON.stringify(s.typed || "")}) {
-          const el = document.querySelector("#input");
-          if (el) { el.focus(); el.value = ${JSON.stringify(s.typed || "")}; el.dispatchEvent(new Event("input", { bubbles: true })); }
-        }
+        if (${Boolean(s.account)}) document.querySelector("#account-btn")?.click();
       })()` });
+      if (s.focus || s.typed) {
+        const box = await send("Runtime.evaluate", { expression: '(() => { const r = document.querySelector("#input").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()', returnByValue: true });
+        const point = box.result.result.value;
+        await send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
+        await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
+        if (s.typed) {
+          await send("Runtime.evaluate", { expression: `(() => { const el = document.querySelector("#input"); el.value = ${JSON.stringify(s.typed)}; el.dispatchEvent(new Event("input", { bubbles: true })); })()` });
+        }
+      }
       await sleep(400);
       const shot = await send("Page.captureScreenshot", { format: "png" });
       const png = Buffer.from(shot.result.data, "base64");
@@ -184,6 +209,7 @@ async function run() {
         const cmp = comparePng(png, readFileSync(refPath));
         pct = cmp.pct;
         writeFileSync(path.join(outDir, s.name + "-diff.png"), cmp.diffPng);
+        writeFileSync(path.join(outDir, s.name + "-side.png"), sideBySide(png, readFileSync(refPath)));
       }
       results.push({ name: s.name, size: s.w + "x" + s.h, theme: s.theme, mismatchPct: pct });
     }
