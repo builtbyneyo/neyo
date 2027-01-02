@@ -1,3 +1,4 @@
+import { fetchWithTimeout, reconcileControl } from "./agent-card-keep.js";
 let cardSeq = 0;
 let lastCardFocus = null;
 export function consumeRecentCardFocus() {
@@ -22,6 +23,7 @@ if (typeof document !== "undefined") {
   }, true);
 }
 
+const COMPLETION_WAIT_MS = 3000;
 const submissions = new Set();
 function trackedSubmission(control, card, send) {
   return (...args) => {
@@ -38,7 +40,12 @@ function trackedSubmission(control, card, send) {
 export async function prepareCompletionFocus(ctx, turn) {
   const current = [ctx.currentSessionId, turn.sessionId].filter(Boolean).map(String);
   const own = () => [...submissions].filter((entry) => current.includes(entry.sessionId) || ctx.messagesEl?.contains(entry.card));
-  while (own().length) await Promise.allSettled(own().map((entry) => entry.promise));
+  const deadline = Date.now() + COMPLETION_WAIT_MS;
+  while (own().length) {
+    const rem = deadline - Date.now();
+    if (rem <= 0) { for (const e of own()) delete e.card.dataset.resolving; break; }
+    await Promise.race([Promise.allSettled(own().map((e) => e.promise)), new Promise((r) => setTimeout(r, rem))]);
+  }
   const focusedStatus = document.activeElement?.closest?.(".agent-card-status");
   const id = focusedStatus?.closest?.(".agent-card")?.dataset?.promptId || pendingCardFocus();
   if (id) lastCardFocus = { promptId: id };
@@ -219,7 +226,7 @@ export function renderControlCard(container, control, { onResolved } = {}) {
       setBusy(true);
       showErr("");
       try {
-        const res = await fetch("/api/chat/sessions/" + encodeURIComponent(control.sessionId) + "/approvals/" + encodeURIComponent(control.promptId), {
+        const res = await fetchWithTimeout("/api/chat/sessions/" + encodeURIComponent(control.sessionId) + "/approvals/" + encodeURIComponent(control.promptId), {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ choice }),
         });
         const data = await res.json().catch(() => ({}));
@@ -228,10 +235,10 @@ export function renderControlCard(container, control, { onResolved } = {}) {
         setBusy(false);
         restorePressed();
         showErr(data.message || "Could not send approval. Try again.");
-      } catch {
-        setBusy(false);
-        restorePressed();
-        showErr("Could not reach Neyo. Try again.");
+      } catch (err) {
+        if (err?.name === "AbortError" && await reconcileControl(control, settle)) return;
+        setBusy(false); restorePressed();
+        showErr(err?.name === "AbortError" ? "Timed out waiting for Neyo. Try again." : "Could not reach Neyo. Try again.");
       }
     });
     const deny = document.createElement("button");
@@ -263,7 +270,7 @@ export function renderControlCard(container, control, { onResolved } = {}) {
       setBusy(true);
       showErr("");
       try {
-        const res = await fetch("/api/chat/sessions/" + encodeURIComponent(control.sessionId) + "/controls/" + encodeURIComponent(control.promptId), {
+        const res = await fetchWithTimeout("/api/chat/sessions/" + encodeURIComponent(control.sessionId) + "/controls/" + encodeURIComponent(control.promptId), {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
         });
         const data = await res.json().catch(() => ({}));
@@ -272,10 +279,10 @@ export function renderControlCard(container, control, { onResolved } = {}) {
         setBusy(false);
         restorePressed();
         showErr(data.message || "Could not send response. Try again.");
-      } catch {
-        setBusy(false);
-        restorePressed();
-        showErr("Could not reach Neyo. Try again.");
+      } catch (err) {
+        if (err?.name === "AbortError" && await reconcileControl(control, settle)) return;
+        setBusy(false); restorePressed();
+        showErr(err?.name === "AbortError" ? "Timed out waiting for Neyo. Try again." : "Could not reach Neyo. Try again.");
       }
     });
     if (control.kind === "confirm") {

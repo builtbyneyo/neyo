@@ -3,7 +3,7 @@ import { scrollMessagesToEnd, setChatTitle } from "./chat.js";
 import { renderSentAttachments } from "./attachments.js";
 import { selectedModel } from "./model-picker.js";
 import { consumeRecentCardFocus, prepareCompletionFocus } from "./agent-cards.js";
-import { clearPending, learnSession, movePending, originOf } from "./turn-storage.js";
+import { clearPending, learnSession, movePending, originOf, pruneStalePending } from "./turn-storage.js";
 import { currentBot, newChatKey } from "./bot-scope.js";
 import { noteSessionBot } from "./bots.js";
 
@@ -14,7 +14,7 @@ async function fetchJson(url) {
 }
 
 export function createTurnFlow(ctx) {
-  let localSendSeq = 0;
+  let localSendSeq = 0; document.addEventListener("neyo:reconcile-history", (e) => { if (e.detail?.sessionId && e.detail.sessionId === ctx.currentSessionId && !ctx.activeTurn) ctx.loadHistory?.(e.detail.sessionId).catch(() => {}); });
   async function followTurn(turnId, after, token, turn = null) {
     const response = await fetch("/api/chat/events?turnId=" + encodeURIComponent(turnId) + "&after=" + after);
     if (!response.ok) throw new Error("Could not follow the response");
@@ -349,7 +349,7 @@ export function createTurnFlow(ctx) {
     if (ctx.inputEl) ctx.inputEl.value = text;
     await handleSubmit();
   }
-  async function recoverPending() {
+  async function recoverPending() { pruneStalePending();
     const key = ctx.draftKey();
     const pending = readPending(key);
     if (!pending?.turnId || ctx.activeTurn) return;

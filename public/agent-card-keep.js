@@ -247,3 +247,27 @@ export function followRunningSubagents(sessionId, messagesEl, subagents, isCurre
   };
   tick();
 }
+
+export const APPROVAL_FETCH_TIMEOUT_MS = 20000;
+export async function fetchWithTimeout(url, options, ms = APPROVAL_FETCH_TIMEOUT_MS) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try { return await fetch(url, { ...options, signal: ctl.signal }); }
+  finally { clearTimeout(timer); }
+}
+export async function reconcileControl(control, settle) {
+  if (!control.sessionId) return false;
+  try {
+    const res = await fetchWithTimeout("/api/chat/sessions/" + encodeURIComponent(control.sessionId) + "/controls", {}, 5000);
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => ({}));
+    const id = String(control.promptId || "");
+    const done = (data.settled || []).find((s) => String(s.promptId || "") === id);
+    if (done || !(data.pending || []).some((p) => String(p.promptId || "") === id)) {
+      settle(done ? (done.label || "Resolved") : "This request is no longer pending", false);
+      document.dispatchEvent(new CustomEvent("neyo:reconcile-history", { detail: { sessionId: String(control.sessionId) } }));
+      return true;
+    }
+  } catch {}
+  return false;
+}

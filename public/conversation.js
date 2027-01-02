@@ -20,7 +20,7 @@ export function readPending(key) {
 }
 export function writePending(key, value) {
   try {
-    if (value) localStorage.setItem("neyo.pending." + key, JSON.stringify(value));
+    if (value) localStorage.setItem("neyo.pending." + key, JSON.stringify({ savedAt: Date.now(), ...value }));
     else localStorage.removeItem("neyo.pending." + key);
   } catch {}
 }
