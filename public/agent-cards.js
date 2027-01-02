@@ -1,4 +1,11 @@
 let cardSeq = 0;
+let lastCardFocus = null;
+export function consumeRecentCardFocus(maxAgeMs = 4000) {
+  const cur = lastCardFocus;
+  lastCardFocus = null;
+  if (!cur || Date.now() - cur.at > maxAgeMs) return "";
+  return cur.promptId || "";
+}
 
 export function isBrowserTool(name) {
   const n = String(name || "").toLowerCase();
@@ -143,6 +150,7 @@ export function renderControlCard(container, control, { onResolved } = {}) {
   const noteFocus = (el) => {
     pressed = el || null;
     focusWasInside = card.contains(document.activeElement);
+    if (focusWasInside) lastCardFocus = { promptId: control.promptId, at: Date.now() };
   };
   const restorePressed = () => {
     if (focusWasInside && pressed && pressed.isConnected) pressed.focus();

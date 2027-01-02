@@ -2,6 +2,7 @@ import { newTurnId, readDraft, readEvents, readPending, writeDraft, writePending
 import { scrollMessagesToEnd, setChatTitle } from "./chat.js";
 import { renderSentAttachments } from "./attachments.js";
 import { selectedModel } from "./model-picker.js";
+import { consumeRecentCardFocus } from "./agent-cards.js";
 
 async function fetchJson(url) {
   const response = await fetch(url);
@@ -84,8 +85,9 @@ export function createTurnFlow(ctx) {
       ctx.showRecovery(result.failure?.message || "The connection was interrupted before the response finished.", { retry: false, discard: true });
     }
     const focusedStatus = document.activeElement?.closest?.(".agent-card-status");
-    const focusedCardId = focusedStatus?.closest?.(".agent-card")?.dataset?.promptId || "";
-    const keepStatusFocus = Boolean(focusedStatus);
+    const recentCardId = consumeRecentCardFocus();
+    const focusedCardId = focusedStatus?.closest?.(".agent-card")?.dataset?.promptId || recentCardId;
+    const keepStatusFocus = Boolean(focusedStatus || recentCardId);
     if (ctx.currentSessionId) {
       try { await ctx.loadHistory(ctx.currentSessionId); } catch {}
       if (token !== ctx.viewToken) return;
