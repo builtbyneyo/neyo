@@ -1,6 +1,7 @@
 import { initTheme } from "./theme.js";
 import { initShell } from "./shell.js";
 import { initSidebar, loadSidebar, chatsAreExpanded, collapsedChatCount, updateChatsToggle } from "./sidebar.js";
+import { clearMessages, initChat, renderMessage, scrollMessagesToEnd, setChatTitle } from "./chat.js";
 
 const statusDot = document.querySelector("#status-dot");
 const statusText = document.querySelector("#status-text");
@@ -66,23 +67,6 @@ async function loadModels() {
     showError("Models unavailable: " + error.message);
   }
 }
-function renderMessage(role, content) {
-  if (!messagesEl) return;
-  const text = textOf(content);
-  if (!text) return;
-  const article = document.createElement("article");
-  article.className = "message";
-  article.dataset.role = role;
-  const heading = document.createElement("p");
-  heading.className = "message-role";
-  heading.textContent = role === "user" ? "You" : "Assistant";
-  const body = document.createElement("p");
-  body.className = "message-text";
-  body.textContent = text;
-  article.append(heading, body);
-  messagesEl.appendChild(article);
-  messagesEl.scrollTop = messagesEl.scrollHeight;
-}
 function closeDrawer() {
   const app = document.querySelector("#app");
   if (app) app.dataset.drawer = "closed";
@@ -137,13 +121,16 @@ async function selectSession(id) {
   showError("");
   closeDrawer();
   if (chatEl) chatEl.dataset.mode = "thread";
-  if (messagesEl) messagesEl.replaceChildren();
+  clearMessages();
   renderSessions();
   try {
     const payload = await fetchJson("/hermes/api/sessions/" + encodeURIComponent(id) + "/messages?order=oldest");
+    const session = sessionList.find((item) => item.id === id);
+    setChatTitle(session?.label || "");
     for (const msg of payload?.data || []) {
       if (msg.role === "user" || msg.role === "assistant") renderMessage(msg.role, msg.content);
     }
+    scrollMessagesToEnd();
   } catch (error) {
     showError(error.message);
   }
@@ -153,7 +140,7 @@ function startNewChat() {
   showError("");
   closeDrawer();
   if (chatEl) chatEl.dataset.mode = "home";
-  if (messagesEl) messagesEl.replaceChildren();
+  clearMessages();
   renderSessions();
   if (inputEl) inputEl.focus();
 }
@@ -172,10 +159,11 @@ async function handleSubmit() {
       });
       currentSessionId = created?.session?.id;
       if (!currentSessionId) throw new Error("Hermes did not return a conversation id");
-      if (messagesEl) messagesEl.replaceChildren();
+      clearMessages();
     }
     if (chatEl) chatEl.dataset.mode = "thread";
     renderMessage("user", text);
+    setChatTitle(sessionList.find((item) => item.id === currentSessionId)?.label || text.slice(0, 60));
     inputEl.value = "";
     inputEl.dispatchEvent(new Event("input"));
     const result = await fetchJson("/hermes/api/sessions/" + encodeURIComponent(currentSessionId) + "/chat", {
@@ -196,6 +184,7 @@ async function handleSubmit() {
 if (newChatBtn) newChatBtn.addEventListener("click", startNewChat);
 
 initTheme();
+initChat();
 initShell({ onSubmit: handleSubmit });
 initSidebar(renderSessions);
 loadHealth();
