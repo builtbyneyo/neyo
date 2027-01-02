@@ -95,15 +95,20 @@ function watchParent(chromePid, profile) {
     const parent = Number(process.argv[1]);
     const chrome = Number(process.argv[2]);
     const profile = process.argv[3];
+    const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
     const timer = setInterval(() => {
-      try { process.kill(parent, 0); }
-      catch {
+      if (!alive(parent)) {
         spawnSync("taskkill", ["/pid", String(chrome), "/T", "/F"], { stdio: "ignore", windowsHide: true });
         for (let i = 0; i < 30; i++) {
           try { rmSync(profile, { recursive: true, force: true }); break; }
           catch { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); }
         }
         clearInterval(timer);
+        process.exit(0);
+      }
+      if (!alive(chrome)) {
+        clearInterval(timer);
+        process.exit(0);
       }
     }, 200);
   `, String(process.pid), String(chromePid), profile], {
