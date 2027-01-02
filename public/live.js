@@ -131,7 +131,8 @@ export function createLiveReply(messagesEl) {
       const detail = data.preview || data.args?.url || data.args?.task || data.args?.goal || "";
       if (kind === "tool.started" && detail) row.dataset.detail = String(detail);
       if (/delegate_task|^subagent/i.test(name)) row.dataset.subagentTool = "true";
-      row.textContent = formatToolLabel(kind, name, detail || row.dataset.detail || "");
+      const shown = kind === "tool.failed" ? (row.dataset.detail || detail) : (detail || row.dataset.detail || "");
+      row.textContent = formatToolLabel(kind, name, shown);
       if (text.trim()) thinking.hidden = true;
     },
     toolResult(name, content) {

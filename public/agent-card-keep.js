@@ -16,7 +16,7 @@ export function rememberAgentCards(sessionId, root) {
     if (card.dataset.state !== "settled") continue;
     const id = card.dataset.promptId || "";
     const item = { id, node: card, index: assistantIndexOf(card) };
-    const prev = list.findIndex((entry) => entry.id === id);
+    const prev = id ? list.findIndex((entry) => entry.id === id) : list.findIndex((entry) => entry.node === card);
     if (prev >= 0) list[prev] = item;
     else list.push(item);
   }
@@ -52,13 +52,24 @@ export function restoreAgentCards(sessionId, messagesEl) {
 
 const subagentTurns = new Map();
 
+function sessionOf(node) {
+  return node?.closest?.("#messages")?.dataset?.sessionId || "";
+}
+
+function turnKey(sessionId, sub) {
+  return String(sessionId || "") + "\n" + String(sub?.id || "");
+}
+
 export function rememberSubagentTurns(toolsEl, subagents) {
   if (!toolsEl || !Array.isArray(subagents)) return;
   const index = assistantIndexOf(toolsEl);
   if (index < 0) return;
+  const sessionId = sessionOf(toolsEl);
   for (const sub of subagents) {
     const id = String(sub?.id || "");
-    if (id && !subagentTurns.has(id)) subagentTurns.set(id, index);
+    if (!id) continue;
+    const key = turnKey(sessionId, sub);
+    if (!subagentTurns.has(key)) subagentTurns.set(key, index);
   }
 }
 
@@ -77,17 +88,26 @@ export function placeHistorySubagents(messagesEl, subagents) {
   const articles = [...messagesEl.querySelectorAll('.message[data-role="assistant"]')];
   const delegateHosts = articles.filter((article) => article.querySelector('[data-tool="delegate_task"], [data-subagent-tool="true"]'));
   const groups = new Map();
+  const sessionId = messagesEl.dataset?.sessionId || "";
+  const fallbackByDelegation = new Map();
   let fallback = 0;
   for (const sub of subagents) {
     const id = String(sub?.id || "");
-    let index = id && subagentTurns.has(id) ? subagentTurns.get(id) : -1;
+    const key = turnKey(sessionId, sub);
+    let index = id && subagentTurns.has(key) ? subagentTurns.get(key) : -1;
     if (index < 0 || index >= articles.length) {
-      if (delegateHosts.length) {
+      const delegation = String(sub?.delegationId || "");
+      if (delegation && fallbackByDelegation.has(delegation)) {
+        index = fallbackByDelegation.get(delegation);
+      } else if (delegateHosts.length) {
         index = articles.indexOf(delegateHosts[Math.min(fallback, delegateHosts.length - 1)]);
         fallback += 1;
+        if (delegation) fallbackByDelegation.set(delegation, index);
       } else index = articles.length - 1;
     }
     if (index < 0) index = 0;
+    const delegation = String(sub?.delegationId || "");
+    if (delegation && !fallbackByDelegation.has(delegation)) fallbackByDelegation.set(delegation, index);
     if (!groups.has(index)) groups.set(index, []);
     groups.get(index).push(sub);
   }

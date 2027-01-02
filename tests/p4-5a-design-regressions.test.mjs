@@ -77,7 +77,7 @@ test("design 8: subagents stay on their turn and finished outcomes are merged", 
 test("design 9: a failed browser step reuses the detail from tool.started", () => {
   const live = read("public/live.js");
   assert.match(live, /dataset\.detail/);
-  assert.match(live, /detail \|\| row\.dataset\.detail/);
+  assert.match(live, /kind === "tool.failed" \? \(row\.dataset\.detail \|\| detail\)/);
 });
 
 test("design 10: attach sheet sits above its backdrop and search stays under menus", () => {

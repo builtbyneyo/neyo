@@ -81,7 +81,7 @@ export function subagentsFromHistory(config, rows, prev) {
 }
 
 export async function loadRecentHistory(hermesJson, config, sessionId) {
-  const rows = [];
+  const pages = [];
   let cursor = "";
   for (let page = 0; page < 20; page++) {
     const query = "/api/sessions/" + encodeURIComponent(sessionId) + "/messages?order=latest&limit=500" + (cursor ? "&before_cursor=" + encodeURIComponent(cursor) : "");
@@ -93,10 +93,10 @@ export async function loadRecentHistory(hermesJson, config, sessionId) {
     }
     const payload = history.data;
     const chunk = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : Array.isArray(payload?.messages) ? payload.messages : [];
-    rows.push(...chunk);
+    pages.push(chunk);
     const pagination = payload?.pagination || {};
     if (!pagination.has_more || !pagination.next_cursor) break;
     cursor = String(pagination.next_cursor);
   }
-  return rows;
+  return pages.reverse().flat();
 }

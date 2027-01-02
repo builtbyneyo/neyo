@@ -82,9 +82,19 @@ function mergeSubagents(prev, live, outcomes, runId) {
   }
   for (const outcome of Array.isArray(outcomes) ? outcomes : []) {
     const delegationId = String(outcome?.delegation_id || "");
-    const taskIndex = Number(outcome?.task_index);
+    const rawIndex = outcome?.task_index;
+    const hasIndex = !(rawIndex === undefined || rawIndex === null || rawIndex === "");
+    const taskIndex = hasIndex ? Number(rawIndex) : 0;
+    if (hasIndex && !Number.isFinite(taskIndex)) continue;
+    const siblings = [...map.values()].filter((item) => delegationId && item.delegationId === delegationId);
     for (const item of map.values()) {
-      if (!delegationId || item.delegationId !== delegationId || item.taskIndex !== taskIndex) continue;
+      if (!delegationId || item.delegationId !== delegationId) continue;
+      if (hasIndex) {
+        const itemIndex = item.taskIndex === null || item.taskIndex === undefined ? 0 : item.taskIndex;
+        if (itemIndex !== taskIndex) continue;
+      } else if (siblings.length !== 1) {
+        continue;
+      }
       const st = String(outcome?.status || "").toLowerCase();
       item.status = st === "completed" || st === "done" || st === "succeeded" ? "done"
         : st === "stopped" || st === "cancelled" || st === "interrupted" ? "stopped"

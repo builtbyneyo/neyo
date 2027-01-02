@@ -14,9 +14,20 @@ test("loadRecentHistory reads latest pages and follows next_cursor", async () =>
     return { status: 200, data: { data: [{ id: 1, role: "user", content: "older" }], pagination: { has_more: false, next_cursor: null } } };
   };
   const rows = await loadRecentHistory(hermesJson, config, "s1");
-  assert.deepEqual(rows.map((row) => row.content), ["newest", "older"]);
+  assert.deepEqual(rows.map((row) => row.content), ["older", "newest"]);
   assert.equal(calls[0].path, "/api/sessions/s1/messages?order=latest&limit=500");
   assert.equal(calls[1].path, "/api/sessions/s1/messages?order=latest&limit=500&before_cursor=cur-2");
+});
+
+test("loadRecentHistory returns chronological order across cursor pages", async () => {
+  const hermesJson = async (_config, _method, path) => {
+    if (!path.includes("before_cursor=")) {
+      return { status: 200, data: { data: [{ id: 3 }, { id: 4 }], pagination: { has_more: true, next_cursor: "cur-2" } } };
+    }
+    return { status: 200, data: { data: [{ id: 1 }, { id: 2 }], pagination: { has_more: false, next_cursor: null } } };
+  };
+  const rows = await loadRecentHistory(hermesJson, config, "s1");
+  assert.deepEqual(rows.map((row) => row.id), [1, 2, 3, 4]);
 });
 
 test("loadRecentHistory throws when Hermes history fails", async () => {

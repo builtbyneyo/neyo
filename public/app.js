@@ -47,6 +47,7 @@ let currentSessionId = null;
 let hermesState = { supported: true, reachable: true };
 let activeTurn = null;
 let viewToken = 0;
+let historyLoadSeq = 0;
 let newChatModel = "";
 const replies = createReplyTracker(messagesEl);
 
@@ -273,18 +274,23 @@ function restoreDraft() {
 }
 async function loadHistory(id) {
   const historyToken = viewToken;
-  const [payload, attData, ctrlData] = await Promise.all([
+  const loadSeq = ++historyLoadSeq;
+  const [payload, attData, ctrlResult] = await Promise.all([
     fetchJson("/hermes/api/sessions/" + encodeURIComponent(id) + "/messages?order=oldest"),
     fetchJson("/api/chat/sessions/" + encodeURIComponent(id) + "/attachments").catch(() => ({ attachments: [] })),
-    fetchJson("/api/chat/sessions/" + encodeURIComponent(id) + "/controls").catch(() => ({ controls: [], subagents: [] })),
+    fetchJson("/api/chat/sessions/" + encodeURIComponent(id) + "/controls").then((data) => ({ ok: true, data }), (error) => ({ ok: false, error })),
   ]);
-  if (historyToken !== viewToken || id !== currentSessionId) return;
-  if (messagesEl.querySelector('.live-reply')) return;
+  if (historyToken !== viewToken || id !== currentSessionId || loadSeq !== historyLoadSeq) return;
   rememberAgentCards(id, messagesEl);
+  const live = messagesEl.querySelector(".live-reply");
+  if (live) live.remove();
   clearMessages();
+  if (messagesEl) messagesEl.dataset.sessionId = id;
   renderHistory(payload?.data || [], { ...historyHelpers, sessionId: id, attachments: attData?.attachments || [] });
+  const ctrlData = ctrlResult.ok ? ctrlResult.data : { controls: [], subagents: [] };
   const controls = Array.isArray(ctrlData?.controls) ? ctrlData.controls : [];
   const subagents = Array.isArray(ctrlData?.subagents) ? ctrlData.subagents : [];
+  if (!ctrlResult.ok) showError("Could not load approvals and subagents: " + (ctrlResult.error?.message || "request failed"));
   if (controls.length || subagents.length) {
     let host = [...messagesEl.querySelectorAll('.message[data-role="assistant"]')].at(-1);
     if (!host) {
@@ -294,11 +300,7 @@ async function loadHistory(id) {
       host.innerHTML = '<div class="tool-steps"></div><div class="agent-cards"></div><div class="message-body"></div>';
       messagesEl.appendChild(host);
     }
-    if (subagents.length) {
-      let tools = host.querySelector(".tool-steps");
-      if (!tools) { tools = document.createElement("div"); tools.className = "tool-steps"; host.insertBefore(tools, host.querySelector(".message-body")); }
-      placeHistorySubagents(messagesEl, subagents);
-    }
+    if (subagents.length) placeHistorySubagents(messagesEl, subagents);
     if (controls.length) {
       let cards = host.querySelector(".agent-cards");
       if (!cards) { cards = document.createElement("div"); cards.className = "agent-cards"; host.insertBefore(cards, host.querySelector(".message-body")); }
@@ -306,7 +308,8 @@ async function loadHistory(id) {
     }
   }
   restoreAgentCards(id, messagesEl);
-  followRunningSubagents(id, messagesEl, subagents, () => id === currentSessionId && historyToken === viewToken);
+  if (live) messagesEl.appendChild(live);
+  followRunningSubagents(id, messagesEl, subagents, () => id === currentSessionId && historyToken === viewToken && loadSeq === historyLoadSeq);
   scrollMessagesToEnd();
 }
 async function selectSession(id) {
