@@ -5,9 +5,9 @@
   font-display: swap;
 }
 @font-face {
-  font-family: "Roboto Mono";
-  src: url("/fonts/RobotoMono-Variable.woff2") format("woff2");
-  font-weight: 100 700;
+  font-family: "Source Code Pro";
+  src: url("/fonts/SourceCodePro-Variable.woff2") format("woff2");
+  font-weight: 200 900;
   font-display: swap;
 }
 :root {
@@ -173,17 +173,19 @@ button:disabled, textarea:disabled { opacity: 0.6; cursor: not-allowed; }
 .message-body li { margin: 0 0 4px; }
 .message-body a { color: var(--accent); text-decoration: none; }
 .message-body code { font-family: ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace; font-size: 0.9em; background: var(--user-bubble); border-radius: 6px; padding: 1px 5px; }
-.message-body pre code { background: transparent; padding: 0; font-size: 14px; font-family: "Roboto Mono", ui-monospace, monospace; }
+.message-body pre code { background: transparent; padding: 0; font-size: 14px; font-weight: 400; font-family: "Source Code Pro", ui-monospace, monospace; }
 .code-block { margin: 0 0 16px; border: 1px solid var(--code-border); border-radius: 16px; background: var(--surface); overflow: hidden; }
 .code-head { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 1px 4px 11px; color: var(--text-muted); }
 .code-lang { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; font-weight: 500; }
-.code-lang svg, .code-clipboard svg, .message-clipboard svg { width: 14px; height: 14px; display: block; }
-.code-clipboard .clip-mark, .message-clipboard svg { transform: translateX(-1px); }
+.code-lang svg, .code-clipboard svg { width: 14px; height: 14px; display: block; }
+.message-clipboard svg { width: 12px; height: 12px; display: block; transform: translate(-2px, -1px); }
+.code-clipboard .clip-mark { transform: translateX(-1px); }
 .code-clipboard, .message-clipboard { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); }
 .code-clipboard[data-copied="true"] .check-mark { width: 18px; height: 18px; }
 .code-clipboard[data-copied="true"]:hover { border-radius: 50%; }
-.code-block pre { margin: 0; padding: 2px 12px 10px; overflow-x: auto; }
-.code-block code { font-family: "Roboto Mono", ui-monospace, monospace; font-size: 14px; line-height: 24px; color: var(--text); white-space: pre; }
+.check-round circle { stroke: #3b9afe; }
+.code-block pre { margin: 0; padding: 0 12px 12px; overflow-x: auto; }
+.code-block code { font-family: "Source Code Pro", ui-monospace, monospace; font-weight: 400; font-size: 14px; line-height: 24px; color: var(--text); white-space: pre; }
 .tok-keyword { color: #9159fe; }
 .tok-number { color: #ff6700; }
 .tok-string { color: #0f7b3a; }
@@ -226,3 +228,5 @@ button:disabled, textarea:disabled { opacity: 0.6; cursor: not-allowed; }
   .code-clipboard[data-copied="true"] .check-mark { display: none; visibility: hidden; }
   .code-clipboard[data-copied="true"] .check-round { display: inline-block; width: 26px; height: 26px; }
 }
+
+:root[data-theme="dark"] .check-round circle { stroke: #1267be; }

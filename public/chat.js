@@ -15,21 +15,21 @@ function textOf(content) {
 
 function clipboardIcon() {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("viewBox", "0 0 12 12");
   svg.setAttribute("fill", "none");
   svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.8");
+  svg.setAttribute("stroke-width", "1.15");
   svg.setAttribute("stroke-linecap", "round");
   svg.setAttribute("stroke-linejoin", "round");
   svg.setAttribute("aria-hidden", "true");
   const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-  rect.setAttribute("x", "9");
-  rect.setAttribute("y", "2");
-  rect.setAttribute("width", "13");
-  rect.setAttribute("height", "13");
-  rect.setAttribute("rx", "2");
+  rect.setAttribute("x", "3.6");
+  rect.setAttribute("y", "0.6");
+  rect.setAttribute("width", "7.8");
+  rect.setAttribute("height", "7.8");
+  rect.setAttribute("rx", "1.5");
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", "M5 9H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-1");
+  path.setAttribute("d", "M8.1 11.2H1.4Q0.6 11.2 0.6 10.4V 3.7");
   svg.append(rect, path);
   return svg;
 }

@@ -166,11 +166,11 @@ function createCodeBlock(langRaw, codeText) {
   button.setAttribute("aria-label", "Clipboard");
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
-  [["width", "14"], ["height", "14"], ["viewBox", "0 0 24 24"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "2"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"], ["aria-hidden", "true"]].forEach(([k, v]) => svg.setAttribute(k, v));
+  [["width", "14"], ["height", "14"], ["viewBox", "0 0 14 14"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "1.35"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"], ["aria-hidden", "true"]].forEach(([k, v]) => svg.setAttribute(k, v));
   const rect = document.createElementNS(NS, "rect");
-  [["x", "9"], ["y", "2"], ["width", "13"], ["height", "13"], ["rx", "2"]].forEach(([k, v]) => rect.setAttribute(k, v));
+  [["x", "3.7"], ["y", "0.7"], ["width", "9.6"], ["height", "9.6"], ["rx", "1.8"]].forEach(([k, v]) => rect.setAttribute(k, v));
   const path = document.createElementNS(NS, "path");
-  path.setAttribute("d", "M5 9H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-1");
+  path.setAttribute("d", "M8.7 12.9H1.6Q0.7 12.9 0.7 12V 4.4");
   svg.appendChild(rect);
   svg.appendChild(path);
   svg.classList.add("clip-mark");
@@ -182,12 +182,14 @@ function createCodeBlock(langRaw, codeText) {
   check.appendChild(checkPath);
   button.appendChild(check);
   const round = document.createElementNS(NS, "svg");
-  [["class", "check-round"], ["viewBox", "0 0 24 24"], ["fill", "none"], ["aria-hidden", "true"]].forEach(([k, v]) => round.setAttribute(k, v));
+  [["class", "check-round"], ["viewBox", "0 0 26 26"], ["fill", "none"], ["aria-hidden", "true"]].forEach(([k, v]) => round.setAttribute(k, v));
   const circle = document.createElementNS(NS, "circle");
-  [["cx", "12"], ["cy", "12"], ["r", "10.5"], ["fill", "none"], ["stroke", "#1084fe"], ["stroke-width", "1.5"]].forEach(([k, v]) => circle.setAttribute(k, v));
+  [["cx", "13"], ["cy", "13"], ["r", "12.5"], ["fill", "none"], ["stroke-width", "1"]].forEach(([k, v]) => circle.setAttribute(k, v));
+  const circleAgain = circle.cloneNode();
+
   const roundPath = document.createElementNS(NS, "path");
-  [["d", "M7.5 12.5 10.5 15.5 16.5 9"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "2"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"]].forEach(([k, v]) => roundPath.setAttribute(k, v));
-  round.append(circle, roundPath);
+  [["d", "M7.1 13.2 10.9 16.8 18.9 9.2"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "1.45"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"]].forEach(([k, v]) => roundPath.setAttribute(k, v));
+  round.append(circle, circleAgain, roundPath);
   button.appendChild(round);
   button.addEventListener("click", () => {
     if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
